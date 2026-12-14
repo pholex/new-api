@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/mail"
+	"os"
 	"strings"
 	"time"
 
@@ -52,6 +53,9 @@ func currentSpendGuardConfig() (SpendGuardConfig, error) {
 	common.OptionMapRWMutex.RLock()
 	raw, ok := common.OptionMap[SpendGuardOption]
 	common.OptionMapRWMutex.RUnlock()
+	if !ok {
+		raw, ok = os.LookupEnv("SPEND_GUARD_DEFAULTS")
+	}
 	if ok {
 		return ParseSpendGuardConfig(raw)
 	}

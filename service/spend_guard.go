@@ -41,6 +41,9 @@ func InitSpendGuard() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	if _, err := currentSpendGuardConfig(); err != nil {
+		return err
+	}
 	return spendLimiter.Load(ctx, common.RDB).Err()
 }
 

@@ -19,6 +19,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSpendGuardDeploymentDefaults(t *testing.T) {
+	old := common.OptionMap
+	t.Cleanup(func() { common.OptionMap = old })
+	common.OptionMap = map[string]string{}
+	t.Setenv("SPEND_GUARD_DEFAULTS", "{}")
+	_, err := currentSpendGuardConfig()
+	require.Error(t, err)
+
+	config := SpendGuardConfig{KeyHour: 125, KeyDay: 500, UserDay: 900, PlatformHour: 800, PlatformDay: 1500, Video: 1, Warning: 70, Critical: 90}
+	raw, err := common.Marshal(config)
+	require.NoError(t, err)
+	t.Setenv("SPEND_GUARD_DEFAULTS", string(raw))
+	actual, err := currentSpendGuardConfig()
+	require.NoError(t, err)
+	assert.Equal(t, config, actual)
+
+	config.KeyHour = 225
+	raw, err = common.Marshal(config)
+	require.NoError(t, err)
+	common.OptionMap[SpendGuardOption] = string(raw)
+	actual, err = currentSpendGuardConfig()
+	require.NoError(t, err)
+	assert.Equal(t, config, actual)
+}
+
 func TestSpendGuardWindows(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
