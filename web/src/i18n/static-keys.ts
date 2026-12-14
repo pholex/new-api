@@ -333,6 +333,8 @@ export const STATIC_I18N_KEYS = [
   'Budgets',
   'Load Balancing',
   'Rate Limiting',
+  'Spending guard',
+  'Invalid spending limits or alert settings',
   'Token Mgmt',
   'Prompt Caching',
   'Pass-Through',

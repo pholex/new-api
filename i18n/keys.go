@@ -19,6 +19,12 @@ const (
 	MsgAuthTokenGroupDeprecated   = "auth.token_group_deprecated"
 	MsgAuthChannelSelectForbidden = "auth.channel_select_forbidden"
 
+	MsgSpendUnavailable = "spend.unavailable"
+	MsgSpendLimit       = "spend.limit"
+	MsgSpendVideo       = "spend.video"
+	MsgSpendAlert       = "spend.alert"
+	MsgSpendDetails     = "spend.details"
+
 	MsgRateLimitReached      = "rate_limit.reached"
 	MsgRateLimitTotalReached = "rate_limit.total_reached"
 

@@ -99,3 +99,9 @@ channel.upstream_update_failed_channels: "失敗管道 ID（顯示 {{.Shown}}/{{
 channel.upstream_update_more_omitted: "（其餘 {{.Count}} 個已省略）"
 
 channel.notify_scheduled_subject: "渠道「{{.Name}}」(#{{.Id}}) 外掛通知"
+
+spend.unavailable: "暫時無法檢查消費額度，請稍後重試。"
+spend.limit: "消費已達上限或預估費用超過剩餘預算。"
+spend.video: "已有兩個影片任務正在進行，請等待任務完成。"
+spend.alert: "閘道消費預警"
+spend.details: "含預扣的消費已達到預警門檻。{{.Details}}"

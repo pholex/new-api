@@ -99,3 +99,9 @@ channel.upstream_update_failed_channels: "失败渠道 ID（展示 {{.Shown}}/{{
 channel.upstream_update_more_omitted: "（其余 {{.Count}} 个已省略）"
 
 channel.notify_scheduled_subject: "渠道“{{.Name}}” (#{{.Id}}) 插件通知"
+
+spend.unavailable: "暂时无法检查消费额度，请稍后重试。"
+spend.limit: "消费已达上限或预估费用超过剩余预算。"
+spend.video: "已有两个视频任务正在进行，请等待任务完成。"
+spend.alert: "网关消费预警"
+spend.details: "含预扣的消费已达到预警阈值。{{.Details}}"

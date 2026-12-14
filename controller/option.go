@@ -184,6 +184,24 @@ func writePasskeyDomainSettingsError(c *gin.Context, err error) {
 	common.ApiError(c, err)
 }
 
+func GetSpendGuard(c *gin.Context) {
+	var query struct {
+		User  int `form:"user_id" binding:"min=0,max=9007199254740991"`
+		Token int `form:"token_id" binding:"min=0,max=9007199254740991"`
+	}
+	if err := c.ShouldBindQuery(&query); err != nil || (c.Query("user_id") != "" && query.User == 0) || (c.Query("token_id") != "" && query.Token == 0) {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	status, err := service.ReadSpendGuard(c.Request.Context(), query.User, query.Token)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	common.ApiSuccess(c, status)
+}
+
 func UpdateOption(c *gin.Context) {
 	var option OptionUpdateRequest
 	err := common.DecodeJson(c.Request.Body, &option)
@@ -423,7 +441,21 @@ func UpdateOption(c *gin.Context) {
 		common.ApiSuccess(c, change)
 		return
 	}
-	err = model.UpdateOption(option.Key, option.Value.(string))
+	if option.Key == service.SpendGuardOption {
+		cfg, parseErr := service.ParseSpendGuardConfig(option.Value.(string))
+		if parseErr != nil {
+			common.ApiError(c, parseErr)
+			return
+		}
+		encoded, encodeErr := common.Marshal(cfg)
+		if encodeErr != nil {
+			common.ApiError(c, encodeErr)
+			return
+		}
+		err = model.UpdateOptionsBulk(map[string]string{option.Key: string(encoded)})
+	} else {
+		err = model.UpdateOption(option.Key, option.Value.(string))
+	}
 	if err != nil {
 		if errors.Is(err, system_setting.ErrPasskeyRPIDInvalid) {
 			writeSecurityOperationError(c, err)

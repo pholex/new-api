@@ -323,3 +323,51 @@ func TestPreConsumeMultiplierRejectsInvalidRuntimeAndOverflow(t *testing.T) {
 		assert.Nil(t, info.Billing)
 	}
 }
+
+func TestSpendGuardOptionsDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env)
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			var snapshot struct {
+				Success bool
+				Data    service.SpendGuardStatus
+			}
+			modelManagementRequest(t, GetSpendGuard, http.MethodGet, "/api/option/spend_guard", nil, &snapshot)
+			require.True(t, snapshot.Success)
+			config := snapshot.Data.Config
+			assert.Equal(t, 1000, config.KeyHour)
+			config.KeyHour = 1525
+			config.Email = "notify@example.org"
+			config.Warning = 70
+			raw, err := common.Marshal(config)
+			require.NoError(t, err)
+			for _, value := range []string{
+				string(raw), "{}",
+				strings.Replace(string(raw), "1525", "0", 1),
+				strings.Replace(string(raw), "1525", "100000001", 1),
+				strings.Replace(string(raw), "70", "100", 1),
+				strings.Replace(string(raw), "notify@example.org", "bad email", 1),
+			} {
+				var response struct{ Success bool }
+				modelManagementRequest(t, UpdateOption, http.MethodPut, "/api/option/", OptionUpdateRequest{Key: service.SpendGuardOption, Value: value}, &response)
+				require.Equal(t, value == string(raw), response.Success)
+				var saved model.Option
+				require.NoError(t, db.Where(&model.Option{Key: service.SpendGuardOption}).First(&saved).Error)
+				assert.JSONEq(t, string(raw), saved.Value)
+				modelManagementRequest(t, GetSpendGuard, http.MethodGet, "/api/option/spend_guard", nil, &snapshot)
+				require.True(t, snapshot.Success)
+				assert.Equal(t, config, snapshot.Data.Config)
+			}
+			delete(common.OptionMap, service.SpendGuardOption)
+			require.NoError(t, model.LoadOptionsFromDatabase())
+			snapshot.Data = service.SpendGuardStatus{}
+			modelManagementRequest(t, GetSpendGuard, http.MethodGet, "/api/option/spend_guard", nil, &snapshot)
+			require.Equal(t, config, snapshot.Data.Config)
+			resp := modelManagementRequest(t, GetSpendGuard, http.MethodGet, "/api/option/spend_guard?user_id=-1", nil, nil)
+			assert.Equal(t, http.StatusBadRequest, resp.Code)
+		})
+	}
+}

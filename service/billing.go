@@ -48,10 +48,16 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 		}
 		return nil
 	}
-	session, apiErr := NewBillingSession(c, relayInfo, preConsumedQuota)
+	guard, apiErr := openSpendReservation(c, relayInfo, preConsumedQuota)
 	if apiErr != nil {
 		return apiErr
 	}
+	session, apiErr := NewBillingSession(c, relayInfo, preConsumedQuota)
+	if apiErr != nil {
+		guard.update("finish", 0, "")
+		return apiErr
+	}
+	session.guard = guard
 	relayInfo.Billing = session
 	return nil
 }

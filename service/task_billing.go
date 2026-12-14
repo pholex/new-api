@@ -333,6 +333,11 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 		reason.Error(),
 	))
 
+	// Count provider usage even if the wallet cannot cover the final adjustment.
+	if spendGuardEnabled && actualQuota > preConsumedQuota && task.TaskID != "" {
+		r := spendReservation{id: task.TaskID, user: task.UserId, token: task.PrivateData.TokenId, task: true}
+		r.update("finish", actualQuota, "")
+	}
 	// 调整资金来源
 	if err := taskAdjustFunding(task, quotaDelta); err != nil {
 		logger.LogError(ctx, common.LogText("failed to adjust funding for the difference, task %s: %s", task.TaskID, err.Error()))

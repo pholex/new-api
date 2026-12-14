@@ -64,6 +64,9 @@ export function useUpdateOption() {
         // Always refresh system-options
         queryClient.invalidateQueries({ queryKey: ['system-options'] })
 
+        if (variables.key === 'SpendGuardConfig') {
+          queryClient.invalidateQueries({ queryKey: ['spend-guard'] })
+        }
         if (variables.key === 'About') {
           queryClient.invalidateQueries({ queryKey: ['about-content'] })
         }

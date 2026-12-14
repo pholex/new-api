@@ -98,3 +98,9 @@ channel.upstream_update_failed_channels: "Failed channel IDs (showing {{.Shown}}
 channel.upstream_update_more_omitted: " ({{.Count}} more omitted)"
 
 channel.notify_scheduled_subject: "Channel \"{{.Name}}\" (#{{.Id}}) plugin notification"
+
+spend.unavailable: "Spending checks are unavailable. Try again later."
+spend.limit: "Spending limit reached or estimated cost exceeds the remaining budget."
+spend.video: "You already have two video tasks in progress."
+spend.alert: "Gateway spending alert"
+spend.details: "Spend including reservations reached a limit threshold. {{.Details}}"

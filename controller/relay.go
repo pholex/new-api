@@ -845,6 +845,7 @@ func executeTaskSubmissionWith(
 	if immediateTerminal {
 		// Reported once settled, whatever the settlement did.
 		defer requestplugin.ReportTask(task)
+		defer service.FinishTaskSpend(task)
 	}
 	stage = "settle"
 	diagnostics.durable(task)

@@ -148,6 +148,11 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 		return 0, fmt.Errorf("token quota is not enough, token remain quota: %s, need quota: %s", logger.FormatQuota(token.RemainQuota), logger.FormatQuota(quota))
 	}
 
+	if session, ok := relayInfo.Billing.(*BillingSession); ok {
+		if err := session.recordRealtimeSpend(quota); err != nil {
+			return 0, err
+		}
+	}
 	err = PostConsumeQuota(relayInfo, quota, 0, false)
 	if err != nil {
 		return 0, err

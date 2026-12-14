@@ -635,3 +635,18 @@ export function formatLocalCurrencyAmount(
 
   return formatCurrencyValue(amount, merged, meta)
 }
+
+// Spending guard limits are always denominated in USD, even for CNY and token dashboards.
+export function formatFixedUSD(value: number, locale?: string): string {
+  return formatCurrencyValue(
+    value,
+    mergeOptions({
+      digitsLarge: 6,
+      digitsSmall: 6,
+      minimumNonZero: 0,
+      abbreviate: false,
+      locale,
+    }),
+    { kind: 'currency', currencyCode: 'USD', symbol: '$', exchangeRate: 1 }
+  )
+}

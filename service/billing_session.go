@@ -28,6 +28,7 @@ import (
 // BillingSession 封装单次请求的预扣费/结算/退款生命周期。
 // 实现 relaycommon.BillingSettler 接口。
 type BillingSession struct {
+	guard            *spendReservation
 	relayInfo        *relaycommon.RelayInfo
 	funding          FundingSource
 	preConsumedQuota int    // 实际预扣额度（信任用户可能为 0）
@@ -49,6 +50,14 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	defer s.mu.Unlock()
 	if s.settled {
 		return nil
+	}
+	// Already incurred spend must be recorded even when wallet settlement fails.
+	if s.guard != nil {
+		op := "finish"
+		if s.guard.task {
+			op = "pending"
+		}
+		s.guard.update(op, actualQuota, s.lang)
 	}
 	delta := actualQuota - s.preConsumedQuota
 	if delta == 0 {
@@ -87,6 +96,10 @@ func (s *BillingSession) Settle(actualQuota int) error {
 // Refund 退还所有预扣费，幂等安全，异步执行。
 func (s *BillingSession) Refund(c *gin.Context) {
 	s.mu.Lock()
+	if !s.settled && !s.refunded && !s.fundingSettled && s.guard != nil {
+		s.guard.update("finish", 0, s.lang)
+		s.guard = nil
+	}
 	if s.settled || s.refunded || !s.needsRefundLocked() {
 		s.mu.Unlock()
 		return
@@ -140,7 +153,7 @@ func (s *BillingSession) needsRefundLocked() bool {
 		// fundingSettled 时资金来源已提交结算，不能再退预扣费
 		return false
 	}
-	if s.tokenConsumed > 0 {
+	if s.guard != nil || s.tokenConsumed > 0 {
 		return true
 	}
 	// 订阅可能在 tokenConsumed=0 时仍预扣了额度
@@ -148,6 +161,22 @@ func (s *BillingSession) needsRefundLocked() bool {
 		return true
 	}
 	return false
+}
+
+func (s *BillingSession) recordRealtimeSpend(quota int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.guard == nil {
+		return nil
+	}
+	if s.settled || s.refunded || quota < 0 || quota > math.MaxInt32-s.guard.streamQuota {
+		return errors.New("invalid realtime spending reservation")
+	}
+	s.guard.streamQuota += quota
+	if err := s.guard.update("stream", s.guard.streamQuota, s.lang); err != nil {
+		return err
+	}
+	return nil
 }
 
 // GetPreConsumedQuota 返回实际预扣的额度。
@@ -172,7 +201,15 @@ func (s *BillingSession) reserve(targetQuota int, requireAvailableQuota bool) er
 		_, imageRequest := s.relayInfo.Request.(*dto.ImageRequest)
 		requireAvailableQuota = requireAvailableQuota || imageRequest || s.relayInfo.ImageRequestCount > 0
 	}
-	if s.settled || s.refunded || s.trusted && !requireAvailableQuota || targetQuota <= s.preConsumedQuota {
+	if s.settled || s.refunded {
+		return nil
+	}
+	if s.guard != nil && (requireAvailableQuota || !s.guard.task) {
+		if err := s.guard.update("raise", targetQuota, s.lang); err != nil {
+			return err
+		}
+	}
+	if s.trusted && !requireAvailableQuota || targetQuota <= s.preConsumedQuota {
 		return nil
 	}
 
