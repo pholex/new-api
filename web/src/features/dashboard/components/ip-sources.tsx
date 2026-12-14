@@ -9,7 +9,9 @@ import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatDateTimeStr, formatNumber } from '@/lib/format'
+import { ROLE } from '@/lib/roles'
 import { getRollingDateRange } from '@/lib/time'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getIPSources } from '../api'
 import { sourceTrends } from '../lib/ip-sources'
@@ -35,6 +37,8 @@ export default function IPSources(props: {
   preferences: DashboardChartPreferences
 }) {
   const { t, i18n } = useTranslation()
+  const user = useAuthStore((state) => state.auth.user)
+  const isAdmin = (user?.role ?? 0) >= ROLE.ADMIN
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language) ?? 'en'
   const [filters, setFilters] = useState(recentDay)
   const start = filters.start_timestamp
@@ -43,19 +47,25 @@ export default function IPSources(props: {
     start_timestamp: Math.floor(start.getTime() / 1000),
     end_timestamp: Math.floor(end.getTime() / 1000),
     ip: filters.ip,
-    username: filters.username,
+    ...(isAdmin && filters.username ? { username: filters.username } : {}),
     lang: locale.startsWith('zh') ? 'zh-CN' : locale.split('-')[0],
   }
   const query = useQuery({
-    queryKey: ['ip-sources', params],
-    queryFn: () => getIPSources(params),
+    queryKey: ['ip-sources', user?.id, isAdmin, params],
+    queryFn: () => getIPSources(params, isAdmin),
     gcTime: 0,
     retry: false,
   })
   const rows = query.data?.rows ?? []
   const daily = filters.time_granularity !== 'hour'
   const trend = query.data
-    ? sourceTrends(rows, params.start_timestamp, params.end_timestamp, daily)
+    ? sourceTrends(
+        rows,
+        params.start_timestamp,
+        params.end_timestamp,
+        daily,
+        !isAdmin
+      )
     : []
   const description = daily ? t('Daily') : t('Hourly')
   const cards = [
@@ -66,9 +76,10 @@ export default function IPSources(props: {
       points: trend.map((b) => b.ips.size),
     },
     {
-      title: t('Users'),
+      title: isAdmin ? t('Users') : t('Models'),
       icon: Users,
-      value: new Set(rows.map((r) => r.user_id)).size,
+      value: new Set(rows.map((r) => (isAdmin ? r.user_id : r.model_name)))
+        .size,
       points: trend.map((b) => b.users.size),
     },
     {
@@ -90,7 +101,7 @@ export default function IPSources(props: {
         <div className='text-muted-foreground text-sm wrap-anywhere'>
           {[
             `${formatDateTimeStr(start)} – ${formatDateTimeStr(end)}`,
-            filters.username,
+            isAdmin ? filters.username : undefined,
             filters.ip,
           ]
             .filter(Boolean)
@@ -135,8 +146,9 @@ export default function IPSources(props: {
             ))}
           </div>
           <IPSourceTable
-            key={JSON.stringify(params)}
-            byUser={props.byUser}
+            key={JSON.stringify([user?.id, isAdmin, params])}
+            isAdmin={isAdmin}
+            byUser={isAdmin && props.byUser}
             rows={rows}
             locations={query.data.locations}
             startTime={start.getTime()}

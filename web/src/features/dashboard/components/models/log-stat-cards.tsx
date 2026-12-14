@@ -91,12 +91,11 @@ export function LogStatCards(props: LogStatCardsProps) {
     setTimeRangeMinutes(timeDiff)
 
     const params = buildQueryParams(timeRange, filters)
-    const request =
-      isAdmin && filters?.ip
-        ? getIPSources({ ...params, ip: filters.ip }).then((result) => ({
-            data: result.rows.filter((row) => row.count > 0),
-          }))
-        : getUserQuotaDates(params, isAdmin)
+    const request = filters?.ip
+      ? getIPSources({ ...params, ip: filters.ip }, isAdmin).then((result) => ({
+          data: result.rows.filter((row) => row.count > 0),
+        }))
+      : getUserQuotaDates(params, isAdmin)
     void request
       .then((res) => {
         if (abortController.signal.aborted) return
@@ -120,7 +119,7 @@ export function LogStatCards(props: LogStatCardsProps) {
     return () => {
       abortController.abort()
     }
-  }, [filters, isAdmin, onDataUpdate])
+  }, [filters, isAdmin, user?.id, onDataUpdate])
 
   const adaptedStats = {
     rpm: stats?.totalCount ?? 0,

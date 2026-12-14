@@ -1,5 +1,9 @@
 # TokenWeave changes for new-api
 
+## 20261214.5 · 2026-12-14
+
+- Open source IP analytics and model IP filtering to signed-in users for their own usage. Keep cross-user analytics restricted to administrators.
+
 ## 20261214.4 · 2026-12-14
 
 - Add administrator source IP analytics and IP filters for models and usage logs. Set GEOIP_CITY_DB to a local GeoIP City MMDB file for optional offline location lookup.

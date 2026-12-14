@@ -809,7 +809,7 @@ func TestIPSourceAnalytics(t *testing.T) {
 				require.NoError(t, db.Create(&l).Error)
 			}
 			filter := model.LogFilter{StartTimestamp: 3600, EndTimestamp: 7199, IP: ip}
-			rows, err := model.GetIPSources(t.Context(), filter)
+			rows, err := model.GetIPSources(t.Context(), filter, 0)
 			require.NoError(t, err)
 			require.Len(t, rows, 1)
 			assert.Equal(t, model.IPSourceBucket{IP: ip, Username: "alice", UserID: 1, ModelName: "alpha", Hour: 3600, FirstSeen: 3601, LastSeen: 3602, Count: 1, Errors: 1, TokenUsed: 5, Quota: 10}, rows[0])
@@ -819,9 +819,14 @@ func TestIPSourceAnalytics(t *testing.T) {
 			assert.Zero(t, total)
 			filter.IP = ""
 			filter.EndTimestamp = 7200
-			rows, err = model.GetIPSources(t.Context(), filter)
+			rows, err = model.GetIPSources(t.Context(), filter, 0)
 			require.NoError(t, err)
 			assert.Len(t, rows, 3)
+			personal, err := model.GetIPSources(t.Context(), filter, 2)
+			require.NoError(t, err)
+			require.Len(t, personal, 1)
+			assert.Equal(t, "bob", personal[0].Username)
+			assert.Empty(t, personal[0].IP)
 		})
 	}
 }
@@ -831,6 +836,9 @@ func TestIPSourceAccess(t *testing.T) {
 	router := gin.New()
 	router.Use(middleware.RequestId(), middleware.AccessTokenAudit())
 	router.GET("/api/data/ip-sources", middleware.AdminAuth(), GetIPSources)
+	router.GET("/api/data/ip-sources/self", middleware.UserAuth(), GetSelfIPSources)
+	const self = "/api/data/ip-sources/self?start_timestamp=1&end_timestamp=7200"
+	assert.Equal(t, http.StatusUnauthorized, auditRequest(router, http.MethodGet, self, "").Code)
 	const url = "/api/data/ip-sources?start_timestamp=1&end_timestamp=7200"
 	t.Setenv("GEOIP_CITY_DB", os.Getenv("TEST_GEOIP_CITY_DB"))
 	require.NoError(t, model.LOG_DB.Create(&model.Log{UserId: 1, Type: model.LogTypeConsume, CreatedAt: 3601, Ip: "81.2.69.160", Content: "private request content"}).Error)
@@ -839,6 +847,24 @@ func TestIPSourceAccess(t *testing.T) {
 		user := model.User{Username: name, AffCode: strconv.Itoa(role), Role: role, Status: common.UserStatusEnabled, AuthVersion: 1}
 		require.NoError(t, model.DB.Create(&user).Error)
 		credential, _ := createScopedAccessToken(t, user.Id, time.Now().Unix()+300, "log:read")
+		require.NoError(t, model.LOG_DB.Create(&model.Log{UserId: user.Id, Username: name, Type: model.LogTypeError, CreatedAt: 3602, Ip: "192.0.2.23", TokenName: name}).Error)
+		personal, _ := createScopedAccessToken(t, user.Id, time.Now().Unix()+300, "usage:read")
+		assert.Equal(t, http.StatusForbidden, auditRequest(router, http.MethodGet, self, credential).Code)
+		response := auditRequest(router, http.MethodGet, self+"&username=other&user_id=1&role=100", personal)
+		require.Equal(t, http.StatusOK, response.Code)
+		var result struct {
+			Success bool `json:"success"`
+			Data    struct {
+				Rows []model.IPSourceBucket `json:"rows"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+		require.True(t, result.Success)
+		require.Len(t, result.Data.Rows, 1)
+		assert.Equal(t, user.Id, result.Data.Rows[0].UserID)
+		assert.Equal(t, name, result.Data.Rows[0].TokenName)
+		assert.NotContains(t, response.Body.String(), "81.2.69.160")
+		assert.Contains(t, auditRequest(router, http.MethodGet, self+"&ip=81.2.69.160", personal).Body.String(), `"rows":[]`)
 		if role == common.RoleAdminUser {
 			limited, _ := createScopedAccessToken(t, user.Id, time.Now().Unix()+300, "usage:read")
 			assert.Equal(t, http.StatusForbidden, auditRequest(router, http.MethodGet, url, limited).Code)

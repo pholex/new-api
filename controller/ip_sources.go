@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"net/http"
 	"net/netip"
 	"os"
 	"strings"
@@ -11,7 +12,20 @@ import (
 	"github.com/oschwald/maxminddb-golang/v2"
 )
 
+func GetSelfIPSources(c *gin.Context) {
+	id := c.GetInt("id")
+	if id <= 0 {
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	serveIPSources(c, id)
+}
+
 func GetIPSources(c *gin.Context) {
+	serveIPSources(c, 0)
+}
+
+func serveIPSources(c *gin.Context, userID int) {
 	start, end, ok := parseFlowQuotaTimeRange(c)
 	if !ok {
 		return
@@ -29,7 +43,14 @@ func GetIPSources(c *gin.Context) {
 		}
 		ip = addr.String()
 	}
-	rows, err := model.GetIPSources(c.Request.Context(), model.LogFilter{StartTimestamp: start, EndTimestamp: end, IP: ip, Username: c.Query("username"), ModelName: c.Query("model_name")})
+	filter := model.LogFilter{StartTimestamp: start, EndTimestamp: end, IP: ip, ModelName: c.Query("model_name")}
+	if userID == 0 {
+		filter.Username = c.Query("username")
+	} else if _, err := limitLogTimeRange(start, end); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	rows, err := model.GetIPSources(c.Request.Context(), filter, userID)
 	if err != nil {
 		common.ApiError(c, err)
 		return

@@ -22,6 +22,7 @@ import {
 } from '../lib/ip-sources'
 
 export function IPSourceTable(props: {
+  isAdmin: boolean
   byUser?: boolean
   rows: IPBucket[]
   locations: Record<string, string>
@@ -80,7 +81,7 @@ export function IPSourceTable(props: {
   ]
   const headings: Record<string, string> = {
     ip: t('IP Address'),
-    user: t('Username'),
+    ...(props.isAdmin ? { user: t('Username') } : {}),
     location: t('Location'),
   }
   const details = current
@@ -183,13 +184,14 @@ export function IPSourceTable(props: {
           ] satisfies StaticDataTableColumn<SourceSummary>[]
         ).filter(
           (column) =>
+            (props.isAdmin || column.id !== 'users') &&
             column.id !==
-            (
-              { ip: 'ips', user: 'users', location: 'location' } as Record<
-                string,
-                string
-              >
-            )[group]
+              (
+                { ip: 'ips', user: 'users', location: 'location' } as Record<
+                  string,
+                  string
+                >
+              )[group]
         )}
       />
       {groups.length > limit && (
@@ -220,48 +222,50 @@ export function IPSourceTable(props: {
           <StaticDataTable
             data={details.slice(0, detailLimit)}
             getRowKey={(r) => r.id}
-            columns={[
-              {
-                id: 'ip',
-                header: t('IP Address'),
-                cell: ({ entries: [entry] }) =>
-                  entry.ip ? (
-                    <Link
-                      className='text-primary underline'
-                      to='/usage-logs/$section'
-                      params={{ section: 'common' }}
-                      search={{
-                        ip: entry.ip,
-                        username: entry.username,
-                        model: entry.model_name,
-                        token: entry.token_name,
-                        startTime: props.startTime,
-                        endTime: props.endTime,
-                      }}
-                    >
-                      {entry.ip}
-                    </Link>
-                  ) : (
-                    t('Unknown')
-                  ),
-              },
-              {
-                id: 'user',
-                header: t('Username'),
-                cell: (r) => r.entries[0].username,
-              },
-              {
-                id: 'token',
-                header: t('Token name'),
-                cell: (r) => r.entries[0].token_name,
-              },
-              {
-                id: 'model',
-                header: t('Model'),
-                cell: (r) => r.entries[0].model_name,
-              },
-              ...stats,
-            ]}
+            columns={(
+              [
+                {
+                  id: 'ip',
+                  header: t('IP Address'),
+                  cell: ({ entries: [entry] }) =>
+                    entry.ip ? (
+                      <Link
+                        className='text-primary underline'
+                        to='/usage-logs/$section'
+                        params={{ section: 'common' }}
+                        search={{
+                          ip: entry.ip,
+                          username: props.isAdmin ? entry.username : undefined,
+                          model: entry.model_name,
+                          token: entry.token_name,
+                          startTime: props.startTime,
+                          endTime: props.endTime,
+                        }}
+                      >
+                        {entry.ip}
+                      </Link>
+                    ) : (
+                      t('Unknown')
+                    ),
+                },
+                {
+                  id: 'user',
+                  header: t('Username'),
+                  cell: (r) => r.entries[0].username,
+                },
+                {
+                  id: 'token',
+                  header: t('Token name'),
+                  cell: (r) => r.entries[0].token_name,
+                },
+                {
+                  id: 'model',
+                  header: t('Model'),
+                  cell: (r) => r.entries[0].model_name,
+                },
+                ...stats,
+              ] satisfies StaticDataTableColumn<SourceSummary>[]
+            ).filter((column) => props.isAdmin || column.id !== 'user')}
           />
           {details.length > detailLimit && (
             <Button

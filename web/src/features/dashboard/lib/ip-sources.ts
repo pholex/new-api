@@ -57,13 +57,14 @@ export function sourceTrends(
   rows: IPBucket[],
   start: number,
   end: number,
-  daily: boolean
+  daily: boolean,
+  countModels = false
 ) {
   const interval = daily ? 86400 : 3600
   const floor = (time: number) => Math.floor(time / interval)
   const buckets = Array.from({ length: floor(end) - floor(start) + 1 }, () => ({
     ips: new Set<string>(),
-    users: new Set<number>(),
+    users: new Set<number | string>(),
     requests: 0,
     errors: 0,
   }))
@@ -71,7 +72,7 @@ export function sourceTrends(
     const bucket = buckets[floor(row.created_at) - floor(start)]
     if (!bucket) continue
     if (row.ip) bucket.ips.add(row.ip)
-    bucket.users.add(row.user_id)
+    bucket.users.add(countModels ? row.model_name : row.user_id)
     bucket.requests += row.count + row.errors
     bucket.errors += row.errors
   }

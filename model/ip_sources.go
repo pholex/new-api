@@ -23,13 +23,16 @@ type IPSourceBucket struct {
 	TokenUsed int64  `json:"token_used"`
 }
 
-func GetIPSources(ctx context.Context, filter LogFilter) ([]IPSourceBucket, error) {
+func GetIPSources(ctx context.Context, filter LogFilter, userID int) ([]IPSourceBucket, error) {
 	const maxBuckets = 20000
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	tx, err := filter.apply(LOG_DB.WithContext(ctx).Table("logs"))
 	if err != nil {
 		return nil, err
+	}
+	if userID != 0 {
+		tx = tx.Where("logs.user_id = ?", userID)
 	}
 	rows := make([]IPSourceBucket, 0)
 	// Integer hour boundaries work across the primary databases and ClickHouse.

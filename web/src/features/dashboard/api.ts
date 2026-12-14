@@ -48,18 +48,21 @@ export interface IPBucket {
   token_used: number
 }
 
-export async function getIPSources(params: {
-  start_timestamp: number
-  end_timestamp: number
-  username?: string
-  ip?: string
-  lang?: string
-}) {
+export async function getIPSources(
+  params: {
+    start_timestamp: number
+    end_timestamp: number
+    username?: string
+    ip?: string
+    lang?: string
+  },
+  isAdmin = false
+) {
   const response = await api.get<{
     success: boolean
     message: string
     data: { rows: IPBucket[]; locations: Record<string, string> }
-  }>('/api/data/ip-sources', { params })
+  }>(isAdmin ? '/api/data/ip-sources' : '/api/data/ip-sources/self', { params })
   return requireServerSuccess(response.data).data
 }
 

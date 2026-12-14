@@ -29,7 +29,7 @@ import { useAuthStore } from '@/stores/auth-store'
 export const Route = createFileRoute('/_authenticated/dashboard/$section')({
   beforeLoad: ({ params }) => {
     if (
-      params.section === 'ips' &&
+      params.section === 'users' &&
       (useAuthStore.getState().auth.user?.role ?? 0) < ROLE.ADMIN
     ) {
       throw redirect({ to: '/403' })

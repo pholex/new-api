@@ -256,9 +256,7 @@ export function Dashboard() {
   const visibleSections = useMemo(
     () =>
       DASHBOARD_SECTION_IDS.filter(
-        (section) =>
-          section !== 'overview' &&
-          (!['users', 'ips'].includes(section) || isAdmin)
+        (section) => section !== 'overview' && (section !== 'users' || isAdmin)
       ),
     [isAdmin]
   )
@@ -370,7 +368,7 @@ export function Dashboard() {
           </div>
           {activeSection === 'models' && (
             <>
-              {isAdmin && modelFilters.ip && (
+              {modelFilters.ip && (
                 <Button variant='outline' onClick={handleResetFilters}>
                   {t('Reset')} · {modelFilters.ip}
                 </Button>
@@ -418,17 +416,16 @@ export function Dashboard() {
               </FadeIn>
             </>
           )}
-          {isAdmin &&
-            (activeSection === 'ips' ||
-              (activeSection === 'users' && showUserIPs)) && (
-              <Suspense fallback={<ModelChartsFallback />}>
-                <IPSources
-                  key={activeSection}
-                  byUser={activeSection === 'users'}
-                  preferences={chartPreferences}
-                />
-              </Suspense>
-            )}
+          {(activeSection === 'ips' ||
+            (isAdmin && activeSection === 'users' && showUserIPs)) && (
+            <Suspense fallback={<ModelChartsFallback />}>
+              <IPSources
+                key={activeSection}
+                byUser={activeSection === 'users'}
+                preferences={chartPreferences}
+              />
+            </Suspense>
+          )}
           {isAdmin && activeSection === 'users' && !showUserIPs && (
             <FadeIn>
               <Suspense fallback={<ModelChartsFallback />}>

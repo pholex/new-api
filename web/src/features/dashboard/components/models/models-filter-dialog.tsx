@@ -289,20 +289,20 @@ export function ModelsFilter(props: ModelsFilterProps) {
             </Select>
           </div>
 
+          {props.showIP && (
+            <div className='grid gap-2'>
+              <Label htmlFor='source-ip'>{t('IP Address')}</Label>
+              <Input
+                id='source-ip'
+                value={filters.ip ?? ''}
+                onChange={(e) => handleChange('ip', e.target.value)}
+              />
+            </div>
+          )}
           {/* Admin-only fields */}
           {isAdmin && (
             <>
               <SectionDivider label={t('Admin Only')} />
-              {props.showIP && (
-                <div className='grid gap-2'>
-                  <Label htmlFor='source-ip'>{t('IP Address')}</Label>
-                  <Input
-                    id='source-ip'
-                    value={filters.ip ?? ''}
-                    onChange={(e) => handleChange('ip', e.target.value)}
-                  />
-                </div>
-              )}
 
               <div className='grid gap-2'>
                 <Label htmlFor='username'>{t('Username')}</Label>

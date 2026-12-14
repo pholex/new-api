@@ -10,13 +10,18 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getSavedChartPreferences } from '../../lib'
 import IPSources from '../ip-sources'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  useAuthStore.getState().auth.setUser(null)
+})
 
-function renderSources() {
+function renderSources(role = 1) {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'alice', role })
   const router = createRouter({
     history: createMemoryHistory(),
     routeTree: createRootRoute({
@@ -58,7 +63,7 @@ it('ranks sources by cost, switches to errors and links details to filtered logs
       },
     },
   })
-  renderSources()
+  renderSources(10)
   const table = await screen.findByRole('table')
   expect(within(table).getAllByRole('row')[1]).toHaveTextContent('192.0.2.1')
   await user.click(screen.getByRole('tab', { name: 'Errors' }))
@@ -66,6 +71,10 @@ it('ranks sources by cost, switches to errors and links details to filtered logs
   await user.click(screen.getByRole('button', { name: '2001:db8::1' }))
   const dialog = await screen.findByRole('dialog')
   expect(dialog).toHaveTextContent('alice')
+  expect(api.get).toHaveBeenCalledWith(
+    '/api/data/ip-sources',
+    expect.anything()
+  )
   const link = within(dialog).getByRole('link', { name: '2001:db8::1' })
   const url = new URL((link as HTMLAnchorElement).href)
   expect(url.pathname).toBe('/usage-logs/common')
@@ -84,4 +93,54 @@ it('shows a failed query instead of reporting zero usage', async () => {
   renderSources()
   expect(await screen.findByText('offline')).toBeVisible()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
+})
+
+it('shows personal IP details without cross-user controls or a username in the log link', async () => {
+  const user = userEvent.setup()
+  const time = Math.floor(Date.now() / 1000)
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        locations: { '192.0.2.5': 'Example' },
+        rows: [
+          {
+            ip: '192.0.2.5',
+            user_id: 1,
+            username: 'alice',
+            token_name: 'personal',
+            model_name: 'alpha',
+            created_at: time,
+            first_seen: time,
+            last_seen: time,
+            count: 1,
+            quota: 1,
+            token_used: 3,
+            errors: 0,
+          },
+        ],
+      },
+    },
+  })
+  renderSources()
+  await user.click(await screen.findByRole('button', { name: '192.0.2.5' }))
+  expect(api.get).toHaveBeenCalledWith(
+    '/api/data/ip-sources/self',
+    expect.anything()
+  )
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog).toHaveTextContent('personal')
+  expect(dialog).not.toHaveTextContent('alice')
+  const link = within(dialog).getByRole('link', {
+    name: '192.0.2.5',
+  }) as HTMLAnchorElement
+  expect(new URL(link.href).searchParams.has('username')).toBe(false)
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+  await screen.findByRole('tab', { name: 'IP Address' })
+  expect(
+    screen.queryByRole('tab', { name: 'Username' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('columnheader', { name: 'Users' })
+  ).not.toBeInTheDocument()
 })
