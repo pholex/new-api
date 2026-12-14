@@ -6,6 +6,8 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -29,11 +31,33 @@ func GetModelPricingIssues(c *gin.Context) {
 
 func PreviewModelPricingConversion(c *gin.Context) {
 	var request struct {
-		ModelName string              `json:"model_name"`
-		Pricing   model.PricingValues `json:"pricing"`
+		TargetCurrency string              `json:"target_currency"`
+		Expressions    []string            `json:"expressions"`
+		ModelName      string              `json:"model_name"`
+		Pricing        model.PricingValues `json:"pricing"`
 	}
 	if err := common.DecodeJson(c.Request.Body, &request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if request.TargetCurrency != "" {
+		if (request.TargetCurrency != "CNY" && request.TargetCurrency != "USD") || len(request.Expressions) > 256 {
+			common.ApiErrorMsg(c, "invalid currency conversion request")
+			return
+		}
+		rate := operation_setting.BillingExchangeRate()
+		for i, expr := range request.Expressions {
+			if expr == "" {
+				continue
+			}
+			converted, err := billingexpr.ConvertPrices(expr, rate, request.TargetCurrency == "CNY")
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			request.Expressions[i] = converted
+		}
+		common.ApiSuccess(c, gin.H{"expressions": request.Expressions, "exchange_rate": rate})
 		return
 	}
 	preview, err := model.PreviewModelPricingConversion(request.ModelName, request.Pricing)

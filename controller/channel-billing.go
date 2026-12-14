@@ -358,7 +358,7 @@ func updateChannelDeepSeekBalance(channel *model.Channel) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	balance, err := getDeepSeekBalanceUSD(response, operation_setting.USDExchangeRate)
+	balance, err := getDeepSeekBalanceUSD(response, operation_setting.BillingExchangeRate())
 	if err != nil {
 		return 0, err
 	}

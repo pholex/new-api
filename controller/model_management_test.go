@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -1693,6 +1694,54 @@ export function parseTaskResult(){return {};}
 			require.NoError(t, err)
 			assert.Empty(t, final.Entries[0].Configured)
 			assert.Equal(t, "{}", final.Options[billing_setting.PluginBillingExprOption])
+		})
+	}
+}
+
+func TestModelCurrencyPricing(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			old := operation_setting.BillingExchangeRate()
+			t.Cleanup(func() { operation_setting.SetBillingExchangeRate(old) })
+			require.NoError(t, model.UpdateOption("USDExchangeRate", "7"))
+			const key = "billing_setting.billing_expr"
+			const name = "currency-test"
+			const original = `tier("base", p * 2 + c * 3)`
+			const native = `CNY:tier("base", p * 14 + c * 21)`
+			var preview struct {
+				Success bool
+				Data    struct{ Expressions []string }
+			}
+			modelManagementRequest(t, PreviewModelPricingConversion, http.MethodPost, "/api/option/model_pricing/convert", map[string]any{"target_currency": "CNY", "expressions": []string{original}}, &preview)
+			require.True(t, preview.Success)
+			require.Equal(t, []string{strings.TrimPrefix(native, "CNY:")}, preview.Data.Expressions)
+			snapshot, err := model.GetModelPricingSnapshot([]string{name})
+			require.NoError(t, err)
+			require.Len(t, snapshot.Entries, 1)
+			change := model.ModelPricingChange{ModelName: name, ExpectedVersion: snapshot.Entries[0].Version, Pricing: model.PricingValues{"billing_setting.billing_mode": "tiered_expr", key: native}}
+			require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
+			saved, err := model.GetModelPricingSnapshot([]string{name})
+			require.NoError(t, err)
+			require.Len(t, saved.Entries, 1)
+			assert.Equal(t, native, saved.Entries[0].Configured[key])
+			assert.Equal(t, original, saved.Entries[0].Effective[key])
+			for _, invalid := range []string{"0", "NaN", "-1", "+Inf"} {
+				require.Error(t, model.UpdateOption("USDExchangeRate", invalid))
+			}
+			require.NoError(t, model.UpdateOption("USDExchangeRate", "3.5"))
+			changed, err := model.GetModelPricingSnapshot([]string{name})
+			require.NoError(t, err)
+			require.Len(t, changed.Entries, 1)
+			assert.Equal(t, native, changed.Entries[0].Configured[key])
+			assert.Equal(t, saved.Entries[0].Version, changed.Entries[0].Version)
+			assert.Equal(t, `tier("base", p * 4 + c * 6)`, changed.Entries[0].Effective[key])
+			runtime, ok := billing_setting.GetBillingExpr(name)
+			require.True(t, ok)
+			assert.Equal(t, changed.Entries[0].Effective[key], runtime)
 		})
 	}
 }

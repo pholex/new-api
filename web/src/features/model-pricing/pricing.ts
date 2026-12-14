@@ -231,15 +231,27 @@ export function pricingRow(
     ...row,
     name,
     billingMode,
-    pluginBillingExpr: values['billing_setting.plugin_billing_expr'],
+    pluginBillingExpr:
+      row?.pluginBillingExpr ?? values['billing_setting.plugin_billing_expr'],
   }
 }
 
 export function pricingFromDraft(data: ModelRatioData): PricingValues {
+  const prefix =
+    data.billingMode === 'tiered_expr' && data.billingCurrency === 'CNY'
+      ? 'CNY:'
+      : ''
   const values: PricingValues = {
     ...(data.pluginBillingExpr === undefined
       ? {}
-      : { 'billing_setting.plugin_billing_expr': data.pluginBillingExpr }),
+      : {
+          'billing_setting.plugin_billing_expr': Object.fromEntries(
+            Object.entries(data.pluginBillingExpr).map(([key, expr]) => [
+              key,
+              prefix + expr,
+            ])
+          ),
+        }),
     'billing_setting.billing_mode':
       data.billingMode === 'tiered_expr' ? 'tiered_expr' : 'ratio',
   }
@@ -260,10 +272,9 @@ export function pricingFromDraft(data: ModelRatioData): PricingValues {
     }
   }
   if (data.billingMode === 'tiered_expr') {
-    values['billing_setting.billing_expr'] = combineBillingExpr(
-      data.billingExpr || '',
-      data.requestRuleExpr || ''
-    )
+    values['billing_setting.billing_expr'] =
+      prefix +
+      combineBillingExpr(data.billingExpr || '', data.requestRuleExpr || '')
   }
   return values
 }

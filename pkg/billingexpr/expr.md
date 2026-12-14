@@ -1,5 +1,13 @@
 # Billing Expression System (billingexpr)
 
+## Model price currency
+
+The settings layer stores USD expressions unchanged. For models priced in yuan it stores a `CNY:` prefix before the optional version, for example `CNY:v1:tier("base", p * 7.3 + c * 14.6)`. Provider overrides use the same currency as the model. The prefix is configuration metadata and never enters the evaluator.
+
+At a system rate of 7.3 CNY per USD the example resolves to `v1:tier("base", p * 1 + c * 2)`. Public prices, price sync and request snapshots use the resolved USD expression. A rate change affects subsequent requests. Existing snapshots retain the rate applied at creation.
+
+Use explicit literals for unit prices, including `fixed(amount)` and `u("tokens") * price / 1000000`. Conversion preserves conditions, usage quantities, divisors and request multipliers. Unsupported structures are rejected during conversion. Legacy ratios and tool prices remain in USD.
+
 ## Design Philosophy
 
 **One expression, one truth.** A single expression string completely defines a model's billing logic — pricing, tier conditions, cache/image/audio differentiation, time-based discounts, request-aware multipliers — all in one line. No scattered configuration, no implicit rules, no magic numbers.

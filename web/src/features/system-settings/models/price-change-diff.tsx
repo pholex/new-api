@@ -23,6 +23,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { StaticDataTable } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
+import { CNY_PRICING_CURRENCY } from '@/features/model-pricing/currency'
 import { combineBillingExpr } from '@/features/pricing/lib/billing-expr'
 
 import type { PricingSyncValues } from '../types'
@@ -77,15 +78,25 @@ type PriceGroup = { key: string; title?: string; lines: PriceLine[] }
 function getExpressionGroups(
   expression: string,
   t: Translate,
-  provider = ''
+  provider = '',
+  nativeCNY = false
 ): PriceGroup[] {
-  const parsed = getSyncExpressionPricing(expression, t)
+  const parsed = getSyncExpressionPricing(
+    expression,
+    t,
+    nativeCNY ? CNY_PRICING_CURRENCY : undefined
+  )
   if (!parsed || parsed.tiers.every((tier) => tier.lines.length === 0)) {
     return [
       {
         key: provider,
         title: provider || undefined,
-        lines: [{ label: t('Expression pricing'), value: expression }],
+        lines: [
+          {
+            label: t('Expression pricing'),
+            value: nativeCNY ? `CNY: ${expression}` : expression,
+          },
+        ],
       },
     ]
   }
@@ -123,7 +134,9 @@ function getPriceGroups(
           snapshot.billingExpr,
           snapshot.requestRuleExpr ?? ''
         ),
-        t
+        t,
+        '',
+        snapshot.billingCurrency === 'CNY'
       )
     )
   } else {
@@ -138,7 +151,14 @@ function getPriceGroups(
     ([a], [b]) => a.localeCompare(b)
   )
   for (const [plugin, expression] of providers) {
-    groups.push(...getExpressionGroups(expression, t, plugin))
+    groups.push(
+      ...getExpressionGroups(
+        expression,
+        t,
+        plugin,
+        snapshot.billingCurrency === 'CNY'
+      )
+    )
   }
   return groups
 }

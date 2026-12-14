@@ -5,9 +5,11 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -127,4 +129,44 @@ func TestSmokeTestExprRejectsTaskUsageWithoutSchema(t *testing.T) {
 	assert.ErrorContains(t, err, "no task plugin usage schema")
 
 	require.NoError(t, SmokeTestExpr(`tier("base", p * 2 + c * 8)`))
+}
+
+func TestModelCurrency(t *testing.T) {
+	previous := billingSetting
+	rate := operation_setting.BillingExchangeRate()
+	t.Cleanup(func() { billingSetting = previous; operation_setting.SetBillingExchangeRate(rate) })
+	operation_setting.SetBillingExchangeRate(7.3)
+	for _, tc := range []struct{ usd, cny string }{
+		{`v1:len <= 32000 ? tier("短", p * 2 + c * 3) : tier("long", p * 4)`, `v1:len <= 32000 ? tier("短", p * 14.6 + c * 21.9) : tier("long", p * 29.2)`},
+		{`tier("photo", fixed(0.1)) * image_count`, `tier("photo", fixed(0.73)) * image_count`},
+		{`tier("video", u("tokens") * 2 / 1000000)`, `tier("video", u("tokens") * 14.6 / 1000000)`},
+		{`tier("base", p * 2) * (header("x") == "fast" ? 2 : 1)`, `tier("base", p * 14.6) * (header("x") == "fast" ? 2 : 1)`},
+	} {
+		native, err := billingexpr.ConvertPrices(tc.usd, 7.3, true)
+		require.NoError(t, err)
+		assert.Equal(t, tc.cny, native)
+		usd, err := USDExpression("CNY:" + tc.cny)
+		require.NoError(t, err)
+		assert.Equal(t, tc.usd, usd)
+	}
+	billingSetting = BillingSetting{BillingMode: map[string]string{"m": "tiered_expr"}, BillingExpr: map[string]string{"m": `CNY:tier("base", p * 7.3)`, "other": `tier("base", p * 7.3)`}, PluginBillingExpr: map[string]string{"plug::m": `CNY:tier("video", u("seconds") * 14.6)`}}
+	frozen, ok := GetBillingExpr("m")
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 1)`, frozen)
+	assert.Equal(t, frozen, GetPricingSyncData(nil)[BillingExprField].(map[string]string)["m"])
+	assert.Equal(t, `CNY:tier("base", p * 7.3)`, GetBillingExprCopy()["m"])
+	operation_setting.SetBillingExchangeRate(3.65)
+	changed, ok := GetBillingExpr("m")
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 2)`, changed)
+	other, _ := GetBillingExpr("other")
+	assert.Equal(t, `tier("base", p * 7.3)`, other)
+	task, override, ok := ResolveTaskBillingExpr("plug", "m", "")
+	require.True(t, ok && override)
+	assert.Equal(t, `tier("video", u("seconds") * 4)`, task)
+	_, err := USDExpression(`CNY:tier("x",p)`)
+	require.Error(t, err)
+	operation_setting.SetBillingExchangeRate(0)
+	_, ok = GetBillingExpr("m")
+	assert.False(t, ok)
 }

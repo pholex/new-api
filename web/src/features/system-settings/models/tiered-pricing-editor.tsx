@@ -308,11 +308,16 @@ const PRESET_GROUPS: PresetGroup[] = [
 // ---------------------------------------------------------------------------
 
 type RawExprEditorProps = {
+  nativeCNY?: boolean
   exprString: string
   onChange: (value: string) => void
 }
 
-function RawExprEditor({ exprString, onChange }: RawExprEditorProps) {
+function RawExprEditor({
+  exprString,
+  onChange,
+  nativeCNY,
+}: RawExprEditorProps) {
   const { t } = useTranslation()
   return (
     <div className='space-y-3'>
@@ -331,11 +336,13 @@ function RawExprEditor({ exprString, onChange }: RawExprEditorProps) {
             <code>header(name)</code>, <code>param(path)</code>,{' '}
             <code>has(source, text)</code>
           </div>
-          <div>
-            {t(
-              'Use tier(name, fixed(amount)) for a USD price per request. Group and request multipliers still apply.'
-            )}
-          </div>
+          {!nativeCNY && (
+            <div>
+              {t(
+                'Use tier(name, fixed(amount)) for a USD price per request. Group and request multipliers still apply.'
+              )}
+            </div>
+          )}
         </AlertDescription>
       </Alert>
       <Textarea
@@ -1283,7 +1290,7 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
             </SelectContent>
           </Select>
         </Field>
-        {editorMode === 'raw' && (
+        {!currency.nativeCNY && editorMode === 'raw' && (
           <div className='sm:pb-0.5'>
             <LlmPromptHelper modelName={modelName} />
           </div>
@@ -1291,11 +1298,13 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
       </div>
 
       <p className='text-muted-foreground text-xs'>
-        {t(
-          'Raw expressions and presets use USD. Currency selection only converts visual price inputs and monetary previews.'
-        )}
+        {currency.nativeCNY
+          ? t('Enter all unit prices in CNY, including raw expressions.')
+          : t(
+              'Raw expressions and presets use USD. Currency selection only converts visual price inputs and monetary previews.'
+            )}
       </p>
-      <PresetSection applyPreset={applyPreset} />
+      {!currency.nativeCNY && <PresetSection applyPreset={applyPreset} />}
 
       <div className='bg-muted/30 space-y-3 rounded-md border p-3'>
         {editorMode === 'visual' && visualDocument && (
@@ -1309,7 +1318,11 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
           />
         )}
         {editorMode === 'raw' && (
-          <RawExprEditor exprString={rawExpr} onChange={handleRawChange} />
+          <RawExprEditor
+            nativeCNY={currency.nativeCNY}
+            exprString={rawExpr}
+            onChange={handleRawChange}
+          />
         )}
         {invalidDraft && (
           <p role='alert' className='text-destructive text-sm'>

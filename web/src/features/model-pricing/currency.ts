@@ -20,9 +20,17 @@ import { formatPricingNumber } from '@/features/system-settings/models/pricing-f
 import type { CurrencyConfig } from '@/stores/system-config-store'
 
 export type PricingCurrency = {
+  nativeCNY?: boolean
   label: string
   symbol: string
   exchangeRate: number
+}
+
+export const CNY_PRICING_CURRENCY: PricingCurrency = {
+  label: 'CNY',
+  symbol: '¥',
+  exchangeRate: 1,
+  nativeCNY: true,
 }
 
 export const USD_PRICING_CURRENCY: PricingCurrency = {

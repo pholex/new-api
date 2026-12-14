@@ -2,11 +2,26 @@ package operation_setting
 
 import (
 	"strings"
+	"sync"
 
 	"github.com/Calcium-Ion/go-epay/epay"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
 )
+
+var exchangeRateMu sync.RWMutex
+
+func BillingExchangeRate() float64 {
+	exchangeRateMu.RLock()
+	defer exchangeRateMu.RUnlock()
+	return USDExchangeRate
+}
+
+func SetBillingExchangeRate(rate float64) {
+	exchangeRateMu.Lock()
+	defer exchangeRateMu.Unlock()
+	USDExchangeRate = rate
+}
 
 type PaymentSetting struct {
 	AmountOptions  []int           `json:"amount_options"`

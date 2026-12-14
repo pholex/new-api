@@ -48,6 +48,7 @@ export type ModelPricingSnapshot = {
   audioRatio?: string
   audioCompletionRatio?: string
   billingMode?: string
+  billingCurrency?: 'CNY'
   billingExpr?: string
   requestRuleExpr?: string
   hasConflict: boolean
@@ -212,7 +213,7 @@ export const buildModelSnapshots = ({
     const [plugin, model] = parts
     pluginExpressionsByModel.set(model, {
       ...pluginExpressionsByModel.get(model),
-      [plugin]: expression,
+      [plugin]: expression.replace(/^CNY:/, ''),
     })
   }
   const modelNames = new Set([
@@ -243,11 +244,14 @@ export const buildModelSnapshots = ({
     if (modeForModel === 'tiered_expr') {
       const fullExpr = billingExprMap[name] || ''
       const { billingExpr: pureExpr, requestRuleExpr } =
-        splitBillingExprAndRequestRules(fullExpr)
+        splitBillingExprAndRequestRules(fullExpr.replace(/^CNY:/, ''))
       return {
         name,
         pluginBillingExpr: pluginExpressionsByModel.get(name),
         billingMode: 'tiered_expr',
+        ...(fullExpr.startsWith('CNY:')
+          ? { billingCurrency: 'CNY' as const }
+          : {}),
         billingExpr: pureExpr,
         requestRuleExpr,
         price,
@@ -299,6 +303,7 @@ export const getSnapshotSignature = (snapshot?: ModelPricingSnapshot) => {
     audioRatio: snapshot.audioRatio || '',
     audioCompletionRatio: snapshot.audioCompletionRatio || '',
     billingMode: snapshot.billingMode || 'per-token',
+    billingCurrency: snapshot.billingCurrency,
     billingExpr: snapshot.billingExpr || '',
     requestRuleExpr: snapshot.requestRuleExpr || '',
     pluginBillingExpr: Object.entries(snapshot.pluginBillingExpr ?? {}).sort(

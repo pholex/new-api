@@ -172,6 +172,16 @@ func replaceModelPricing(values map[string]map[string]any, name string, draft Pr
 
 func effectiveModelPricing(values map[string]map[string]any, name string) PricingValues {
 	result := modelPricingValues(values, name)
+	if expr, ok := result["billing_setting.billing_expr"].(string); ok {
+		result["billing_setting.billing_expr"], _ = billing_setting.USDExpression(expr)
+	}
+	if variants, ok := result[billing_setting.PluginBillingExprOption].(map[string]any); ok {
+		for key, value := range variants {
+			if expr, ok := value.(string); ok {
+				variants[key], _ = billing_setting.USDExpression(expr)
+			}
+		}
+	}
 	// Legacy wildcard aliases are resolved by the same normalization as relay.
 	alias := ratio_setting.FormatMatchingModelName(name)
 	for _, key := range []string{"ModelPrice", "ModelRatio", "CompletionRatio", "AudioRatio", "AudioCompletionRatio"} {
@@ -316,7 +326,7 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 				if schema == nil {
 					schema = map[string]jsplugin.UsageFieldSchema{}
 				}
-				expression := configuredExpr
+				expression, _ := billing_setting.USDExpression(configuredExpr)
 				if !overridden && entry.Effective["billing_setting.billing_mode"] == billing_setting.BillingModeTieredExpr {
 					expression, _ = entry.Effective["billing_setting.billing_expr"].(string)
 				}
@@ -491,8 +501,12 @@ func ValidateModelPricing(name string, values PricingValues) error {
 		}
 	}
 	previous := PricingValues{billing_setting.PluginBillingExprOption: variants}
-	if expression, ok := billing_setting.GetBillingExpr(name); ok {
+	if expression, ok := billing_setting.GetConfiguredBillingExpr(name); ok {
 		previous["billing_setting.billing_expr"] = expression
+	}
+	if _, overrides := values[billing_setting.PluginBillingExprOption]; overrides && len(values) == 1 && previous["billing_setting.billing_expr"] != nil {
+		values = maps.Clone(values)
+		values["billing_setting.billing_expr"] = previous["billing_setting.billing_expr"]
 	}
 	return validateModelPricing(name, values, previous)
 }
@@ -517,6 +531,14 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 			if !ok || strings.TrimSpace(expression) == "" {
 				return fmt.Errorf("model %s: plugin %s: billing expression is required", name, key)
 			}
+			raw, _ := values["billing_setting.billing_expr"].(string)
+			if strings.HasPrefix(raw, "CNY:") != strings.HasPrefix(expression, "CNY:") {
+				return fmt.Errorf("model %s: provider prices must use the model currency", name)
+			}
+			usd, err := billing_setting.USDExpression(expression)
+			if err != nil {
+				return fmt.Errorf("model %s: plugin %s: %w", name, key, err)
+			}
 			plugin, exists := generation.Get(key)
 			declared := exists && slices.Contains(plugin.Meta.Models, name)
 			// An unchanged override stays saveable after its plugin disappears or
@@ -530,7 +552,7 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 				return fmt.Errorf("model %s: plugin %s does not declare this model", name, key)
 			}
 			schema, _ := plugin.Meta.UsageForModel(name)
-			if err := billing_setting.SmokeTestTaskExpr(expression, schema); err != nil {
+			if err := billing_setting.SmokeTestTaskExpr(usd, schema); err != nil {
 				return fmt.Errorf("model %s: plugin %s: %w", name, key, err)
 			}
 		}
@@ -553,6 +575,11 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 			if !ok || strings.TrimSpace(expression) == "" {
 				return errors.New("billing expression is required")
 			}
+			unchanged := previous[key] == expression
+			expression, conversionErr := billing_setting.USDExpression(expression)
+			if conversionErr != nil {
+				return fmt.Errorf("model %s: %w", name, conversionErr)
+			}
 			// Even a model expression currently shadowed by every provider must
 			// compile; only its schema-specific smoke tests can be skipped.
 			if _, err := billingexpr.CompileFromCache(expression); err != nil {
@@ -561,7 +588,6 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 			// An unchanged expression a sole provider has been charging with keeps
 			// its price after the plugin narrows its usage profile; relay checks
 			// shared models against each profile, so their prices must follow it.
-			unchanged := previous[key] == expression
 			if !unchanged && billingexpr.UsedVars(expression)["u"] && billingexpr.UsesChatQuantities(expression) {
 				return fmt.Errorf("model %s: an expression cannot read both u() usage facts and chat request quantities such as token counts or image_count", name)
 			}

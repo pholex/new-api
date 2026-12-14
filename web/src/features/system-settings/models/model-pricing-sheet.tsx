@@ -62,11 +62,13 @@ import {
 } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
+  convertPricingCurrency,
   previewModelPricing,
   previewModelPricingConversion,
   type ModelPricingPluginVariant,
 } from '@/features/model-pricing/api'
 import {
+  CNY_PRICING_CURRENCY,
   getSitePricingCurrency,
   isValidPricingCurrency,
   USD_PRICING_CURRENCY,
@@ -92,6 +94,7 @@ import { cn } from '@/lib/utils'
 import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
+import { SettingsSwitchField } from '../components/settings-form-layout'
 import {
   EMPTY_LANE_ENABLED,
   EMPTY_LANE_PRICES,
@@ -215,10 +218,17 @@ export const ModelPricingEditorPanel = forwardRef<
     () => getSitePricingCurrency(currencyConfig),
     [currencyConfig]
   )
-  const currency =
+  const [nativeCNY, setNativeCNY] = useState(false)
+  const [rate, setRate] = useState<number>()
+  const fx = useMutation({
+    mutationFn: convertPricingCurrency,
+    meta: { errorToast: false },
+  })
+  const displayCurrency =
     preference === 'site' && isValidPricingCurrency(siteCurrency)
       ? siteCurrency
       : USD_PRICING_CURRENCY
+  const currency = nativeCNY ? CNY_PRICING_CURRENCY : displayCurrency
   const [pricingMode, setPricingMode] = useState<PricingMode>('tiered_expr')
   const [promptPrice, setPromptPrice] = useState('')
   const [lanePrices, setLanePrices] = useState<Record<LaneKey, string>>({
@@ -360,6 +370,8 @@ export const ModelPricingEditorPanel = forwardRef<
   useEffect(() => {
     conversionGeneration.current += 1
     setConversionReason('')
+    setNativeCNY(editData?.billingCurrency === 'CNY')
+    setRate(undefined)
     setPluginExpressions(editData?.pluginBillingExpr ?? {})
     setOrdinaryPricingModel(null)
     setWasConverted(false)
@@ -421,6 +433,7 @@ export const ModelPricingEditorPanel = forwardRef<
   useEffect(() => {
     onDirtyChange?.(
       form.formState.isDirty ||
+        nativeCNY !== (editData?.billingCurrency === 'CNY') ||
         pricingMode !== initialPricingMode ||
         billingExpr !== initialBillingExpr ||
         requestRuleExpr !== (editData?.requestRuleExpr ?? '') ||
@@ -428,6 +441,7 @@ export const ModelPricingEditorPanel = forwardRef<
     )
   }, [
     onDirtyChange,
+    nativeCNY,
     form.formState.isDirty,
     pricingMode,
     billingExpr,
@@ -707,6 +721,7 @@ export const ModelPricingEditorPanel = forwardRef<
       }
 
       if (pricingMode === 'tiered_expr') {
+        if (nativeCNY) data.billingCurrency = 'CNY'
         data.billingExpr = resolvedBillingExpr
         data.requestRuleExpr = requestRuleExpr
       }
@@ -714,6 +729,7 @@ export const ModelPricingEditorPanel = forwardRef<
       return data
     },
     [
+      nativeCNY,
       pricingMode,
       requestRuleExpr,
       resolvedBillingExpr,
@@ -722,6 +738,37 @@ export const ModelPricingEditorPanel = forwardRef<
       pluginVariants,
     ]
   )
+
+  const changeCurrency = async (cny: boolean) => {
+    if (
+      fx.isPending ||
+      cny === nativeCNY ||
+      formElementRef.current?.querySelector('[data-billing-invalid="true"]')
+    ) {
+      return
+    }
+    const generation = ++conversionGeneration.current
+    const keys = Object.keys(pluginExpressions)
+    try {
+      const { expressions, exchange_rate } = await fx.mutateAsync({
+        target_currency: cny ? 'CNY' : 'USD',
+        expressions: [resolvedBillingExpr, ...Object.values(pluginExpressions)],
+      })
+      if (generation !== conversionGeneration.current) return
+      if (expressions.length !== keys.length + 1) {
+        throw new Error(t('Failed to prepare pricing conversion'))
+      }
+      setBillingExpr(expressions[0])
+      setPluginExpressions(
+        Object.fromEntries(keys.map((key, i) => [key, expressions[i + 1]]))
+      )
+      setRate(exchange_rate)
+      setNativeCNY(cny)
+      setEditorReloadToken((token) => token + 1)
+    } catch (error) {
+      handleServerError(error, t('Failed to prepare pricing conversion'))
+    }
+  }
 
   const convertPricing = async () => {
     if (
@@ -797,6 +844,7 @@ export const ModelPricingEditorPanel = forwardRef<
     ref,
     () => ({
       commitDraft: async () => {
+        if (fx.isPending) return null
         if (
           formElementRef.current?.querySelector('[data-billing-invalid="true"]')
         ) {
@@ -814,7 +862,7 @@ export const ModelPricingEditorPanel = forwardRef<
         return buildSubmitData(form.getValues())
       },
     }),
-    [form, validatePricingValues, buildSubmitData]
+    [form, validatePricingValues, buildSubmitData, fx.isPending]
   )
 
   const configureOrdinaryPricing = () => {
@@ -889,6 +937,7 @@ export const ModelPricingEditorPanel = forwardRef<
 
       <Form {...form}>
         <form
+          inert={fx.isPending}
           ref={formElementRef}
           onSubmit={(event) => event.preventDefault()}
           className='flex min-h-0 flex-1 flex-col'
@@ -944,7 +993,21 @@ export const ModelPricingEditorPanel = forwardRef<
                   />
                 )}
 
-                <PricingCurrencySelector siteCurrency={siteCurrency} />
+                {pricingMode === 'tiered_expr' && (
+                  <SettingsSwitchField
+                    controlId='model-price-cny'
+                    checked={nativeCNY}
+                    onCheckedChange={changeCurrency}
+                    label={t('Price this model in CNY')}
+                    description={t(
+                      'Switching converts unit prices at 1 USD = {{rate}} CNY. Saved CNY prices follow the system exchange rate.',
+                      { rate: rate ?? currencyConfig.usdExchangeRate }
+                    )}
+                  />
+                )}
+                {!nativeCNY && (
+                  <PricingCurrencySelector siteCurrency={siteCurrency} />
+                )}
 
                 <TaskPluginPricingEditor
                   key={`${editorReloadToken}:${watchedValues.name}`}
@@ -973,10 +1036,10 @@ export const ModelPricingEditorPanel = forwardRef<
                       <TabsTrigger value='tiered_expr'>
                         {t('Expression')}
                       </TabsTrigger>
-                      <TabsTrigger value='per-token'>
+                      <TabsTrigger disabled={nativeCNY} value='per-token'>
                         {t('Per-token (deprecated)')}
                       </TabsTrigger>
-                      <TabsTrigger value='per-request'>
+                      <TabsTrigger disabled={nativeCNY} value='per-request'>
                         {t('Per-request (deprecated)')}
                       </TabsTrigger>
                     </TabsList>

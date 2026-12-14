@@ -1,7 +1,9 @@
 package model
 
 import (
+	"errors"
 	"maps"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -93,7 +95,7 @@ func InitOptionMap() {
 	common.OptionMap["EpayId"] = ""
 	common.OptionMap["EpayKey"] = ""
 	common.OptionMap["Price"] = strconv.FormatFloat(operation_setting.Price, 'f', -1, 64)
-	common.OptionMap["USDExchangeRate"] = strconv.FormatFloat(operation_setting.USDExchangeRate, 'f', -1, 64)
+	common.OptionMap["USDExchangeRate"] = strconv.FormatFloat(operation_setting.BillingExchangeRate(), 'f', -1, 64)
 	common.OptionMap["MinTopUp"] = strconv.Itoa(operation_setting.MinTopUp)
 	common.OptionMap["StripeMinTopUp"] = strconv.Itoa(setting.StripeMinTopUp)
 	common.OptionMap["StripeApiSecret"] = setting.StripeApiSecret
@@ -237,6 +239,12 @@ func SyncOptions(frequency int) {
 }
 
 func validateOptionValue(key string, value string) error {
+	if key == "USDExchangeRate" {
+		rate, err := strconv.ParseFloat(value, 64)
+		if err != nil || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+			return errors.New("invalid USD/CNY exchange rate")
+		}
+	}
 	if key == "Chats" {
 		return setting.ValidateChats(value)
 	}
@@ -550,7 +558,12 @@ func updateOptionMap(key string, value string) (err error) {
 	case "Price":
 		operation_setting.Price, _ = strconv.ParseFloat(value, 64)
 	case "USDExchangeRate":
-		operation_setting.USDExchangeRate, _ = strconv.ParseFloat(value, 64)
+		rate, _ := strconv.ParseFloat(value, 64)
+		if rate != operation_setting.BillingExchangeRate() {
+			operation_setting.SetBillingExchangeRate(rate)
+			InvalidatePricingCache()
+			ratio_setting.InvalidateExposedDataCache()
+		}
 	case "MinTopUp":
 		operation_setting.MinTopUp, _ = strconv.Atoi(value)
 	case "StripeApiSecret":

@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
@@ -13,6 +14,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/samber/lo"
 )
@@ -67,7 +69,50 @@ func GetBillingMode(model string) string {
 	return BillingModeRatio
 }
 
+// CNY: belongs to configuration only. Snapshots and public prices always use USD.
+var convertedPrices struct {
+	sync.Mutex
+	rate   float64
+	values map[string]string
+}
+
+func USDExpression(expression string) (string, error) {
+	native, cny := strings.CutPrefix(expression, "CNY:")
+	if !cny {
+		return expression, nil
+	}
+	rate := operation_setting.BillingExchangeRate()
+	convertedPrices.Lock()
+	defer convertedPrices.Unlock()
+	if convertedPrices.rate != rate || convertedPrices.values == nil {
+		convertedPrices.rate = rate
+		convertedPrices.values = make(map[string]string)
+	}
+	if usd, ok := convertedPrices.values[native]; ok {
+		return usd, nil
+	}
+	usd, err := billingexpr.ConvertPrices(native, rate, false)
+	if err != nil {
+		return "", err
+	}
+	if len(convertedPrices.values) >= 1024 {
+		clear(convertedPrices.values)
+	}
+	convertedPrices.values[native] = usd
+	return usd, nil
+}
+
 func GetBillingExpr(model string) (string, bool) {
+	raw, ok := GetConfiguredBillingExpr(model)
+	if !ok {
+		return "", false
+	}
+	usd, err := USDExpression(raw)
+	return usd, err == nil
+}
+
+// GetConfiguredBillingExpr keeps the native price for editing and comparisons.
+func GetConfiguredBillingExpr(model string) (string, bool) {
 	if expr, ok := billingSetting.BillingExpr[model]; ok {
 		return expr, true
 	}
@@ -101,7 +146,9 @@ func GetPluginBillingExprCopy() map[string]string {
 
 func GetPluginBillingExpr(pluginKey, model string) (string, bool) {
 	expression, ok := billingSetting.PluginBillingExpr[PluginBillingExprKey(pluginKey, model)]
-	return expression, ok
+	// Keep an invalid override selected so it cannot fall back to a cheaper model.
+	usd, _ := USDExpression(expression)
+	return usd, ok
 }
 
 // ResolveTaskBillingExpr selects the executing plugin's override before the
@@ -192,6 +239,14 @@ func GetPricingSyncData(base map[string]any) map[string]any {
 		extra[BillingModeField] = modes
 	}
 	if exprs := GetBillingExprCopy(); len(exprs) > 0 {
+		for name, expr := range exprs {
+			usd, err := USDExpression(expr)
+			if err != nil {
+				delete(exprs, name)
+				continue
+			}
+			exprs[name] = usd
+		}
 		extra[BillingExprField] = exprs
 	}
 	return lo.Assign(base, extra)

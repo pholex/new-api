@@ -89,6 +89,20 @@ export type ModelPricingConversion = Partial<ModelPricingDescription> & {
   unsupported_reason?: string
 }
 
+export async function convertPricingCurrency(request: {
+  target_currency: 'USD' | 'CNY'
+  expressions: string[]
+}): Promise<{ expressions: string[]; exchange_rate: number }> {
+  const response = await api.post('/api/option/model_pricing/convert', request)
+  if (!response.data.success) {
+    throw createServerError(
+      response.data,
+      t('Failed to prepare pricing conversion')
+    )
+  }
+  return response.data.data
+}
+
 export async function previewModelPricingConversion(request: {
   model_name: string
   pricing: PricingValues

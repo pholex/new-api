@@ -472,10 +472,12 @@ export const TaskUsagePricingEditor = memo(function TaskUsagePricingEditor(
 
       <Alert>
         <AlertDescription className='text-xs'>
-          {t(
-            'Prices are in {{currency}}, with units shown below. Use USD when editing expressions directly.',
-            { currency: (props.currency ?? USD_PRICING_CURRENCY).label }
-          )}
+          {props.currency?.nativeCNY
+            ? t('Enter all unit prices in CNY, including raw expressions.')
+            : t(
+                'Prices are in {{currency}}, with units shown below. Use USD when editing expressions directly.',
+                { currency: (props.currency ?? USD_PRICING_CURRENCY).label }
+              )}
         </AlertDescription>
       </Alert>
 

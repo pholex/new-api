@@ -22,7 +22,7 @@ func PluginBalanceUSD(result jsplugin.BalanceResult) (balance float64, ok bool) 
 	case "USD":
 		return *result.Amount, true
 	case "CNY":
-		rate := operation_setting.USDExchangeRate
+		rate := operation_setting.BillingExchangeRate()
 		if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
 			return 0, false
 		}

@@ -72,7 +72,7 @@ export function ModelPricingPanel(props: {
     const values = { ...entry.configured }
     if (entry.effective['billing_setting.billing_mode'] === 'tiered_expr') {
       values['billing_setting.billing_mode'] = 'tiered_expr'
-      values['billing_setting.billing_expr'] =
+      values['billing_setting.billing_expr'] ??=
         entry.effective['billing_setting.billing_expr']
     }
     return pricingRow(entry.model_name, values)

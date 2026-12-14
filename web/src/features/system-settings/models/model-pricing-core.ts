@@ -79,6 +79,7 @@ export type ModelRatioData = {
   audioRatio?: string
   audioCompletionRatio?: string
   billingMode?: PricingMode
+  billingCurrency?: 'CNY'
   billingExpr?: string
   requestRuleExpr?: string
 }
@@ -277,7 +278,7 @@ export function buildPreviewRows(
       { key: 'mode', label: t('Pricing'), value: t('Expression') },
       {
         key: 'expr',
-        label: `${t('Expression')} (USD)`,
+        label: `${t('Expression')} (${currency.nativeCNY ? 'CNY' : 'USD'})`,
         value: effectiveExpr || t('Empty'),
         multiline: true,
       },

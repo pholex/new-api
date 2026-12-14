@@ -47,6 +47,7 @@ import {
 } from '@/stores/system-config-store'
 
 import { previewModelPricing } from '../api'
+import { pricingFromDraft, pricingRow } from '../pricing'
 
 const clients: QueryClient[] = []
 
@@ -1046,5 +1047,56 @@ it('preserves time billing on direct save and blocks incomplete local conditions
   expect(await commit(editor.ref)).toMatchObject({
     billingExpr: expression.replace('>= 9', '>= 10'),
     requestRuleExpr,
+  })
+})
+
+it('converts the model and provider prices together and reloads native CNY', async () => {
+  const expression = 'tier("base", p * 2 + c * 4)'
+  const native = 'tier("base", p * 14 + c * 28)'
+  const post = vi.spyOn(api, 'post').mockResolvedValue({
+    data: {
+      success: true,
+      data: { expressions: [native, native], exchange_rate: 7 },
+    },
+  })
+  const editor = renderEditor({
+    billingMode: 'tiered_expr',
+    billingExpr: expression,
+    pluginBillingExpr: { demo: expression },
+  })
+  const toggle = () =>
+    screen.getByRole('switch', { name: 'Price this model in CNY' })
+  fireEvent.click(toggle())
+  await waitFor(() => expect(toggle()).toBeChecked())
+  expect(post).toHaveBeenCalledWith('/api/option/model_pricing/convert', {
+    target_currency: 'CNY',
+    expressions: [expression, expression],
+  })
+  const draft = await commit(editor.ref)
+  expect(draft).toMatchObject({ billingCurrency: 'CNY', billingExpr: native })
+  if (!draft) throw new Error('Expected CNY draft')
+  const stored = pricingFromDraft(draft)
+  expect(stored['billing_setting.billing_expr']).toBe(`CNY:${native}`)
+  expect(stored['billing_setting.plugin_billing_expr']).toEqual({
+    demo: `CNY:${native}`,
+  })
+  editor.reload(pricingRow('currency-model', stored))
+  expect(toggle()).toBeChecked()
+  const reloaded = await commit(editor.ref)
+  if (!reloaded) throw new Error('Expected saved prices')
+  expect(pricingFromDraft(reloaded)).toEqual(stored)
+  post.mockResolvedValueOnce({
+    data: {
+      success: true,
+      data: { expressions: [expression, expression], exchange_rate: 7 },
+    },
+  })
+  fireEvent.click(toggle())
+  await waitFor(() => expect(toggle()).not.toBeChecked())
+  const reverted = await commit(editor.ref)
+  if (!reverted) throw new Error('Expected USD draft')
+  expect(pricingFromDraft(reverted)).toMatchObject({
+    'billing_setting.billing_expr': expression,
+    'billing_setting.plugin_billing_expr': { demo: expression },
   })
 })
