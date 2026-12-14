@@ -80,7 +80,7 @@ export function ModelsPrimaryButtons() {
           variant='outline'
           size='sm'
         >
-          {t('Model square order')}
+          {t('Model visibility and order')}
         </Button>
       )}
       {/* Create Model */}

@@ -301,6 +301,8 @@ func TestModelSquareOrderFollowsSavedSetting(t *testing.T) {
 			}{
 				{want: []string{}},
 				{key: "model_square_setting.sort_models", value: `["gamma","vip-only","alpha","gamma"]`, want: manual},
+				{key: "model_square_setting.hidden_models", value: `["gamma"]`, want: []string{"alpha"}},
+				{key: "model_square_setting.hidden_models", value: `[]`, want: manual},
 				{key: "model_square_setting.sort_mode", value: "random", rejected: true, want: manual},
 				{key: "model_square_setting.sort_metric", value: "cost", rejected: true, want: manual},
 				{key: "model_square_setting.sort_days", value: "3", rejected: true, want: manual},
@@ -709,4 +711,81 @@ func TestSetupLoginDoesNotTouchPasswordWhenPasswordFieldOmitted(t *testing.T) {
 	var stored model.User
 	require.NoError(t, db.First(&stored, user.Id).Error)
 	assert.Equal(t, hashedPassword, stored.Password)
+}
+
+func TestModelDiscoveryVisibility(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("missing test DSN")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			withSelfUseModeEnabled(t)
+			old := setting.UserUsableGroups2JSONString()
+			cfg := operation_setting.GetModelSquareSetting()
+			original := *cfg
+			original.HiddenModels = append([]string{}, cfg.HiddenModels...)
+			oldExport := common.DataExportEnabled
+			t.Cleanup(func() {
+				*cfg = original
+				common.DataExportEnabled = oldExport
+				require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(old))
+				model.InvalidatePricingCache()
+			})
+			common.DataExportEnabled = false
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default"}`))
+			require.NoError(t, db.Create(&model.User{Id: 1042, Username: "viewer", Group: "default", Role: common.RoleCommonUser, Status: common.UserStatusEnabled}).Error)
+			require.NoError(t, db.Create(&model.Channel{Id: 1, Type: constant.ChannelTypeOpenAI, Name: "images", Status: 1, Group: "default", Models: "gpt-image-test,chat,chat-plus"}).Error)
+			for _, name := range []string{"gpt-image-test", "chat", "chat-plus"} {
+				require.NoError(t, db.Create(&model.Ability{Group: "default", Model: name, Enabled: true, ChannelId: 1}).Error)
+			}
+			model.InvalidatePricingCache()
+			defaults := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))
+			assert.NotContains(t, defaults, "gpt-image-test")
+			assert.Contains(t, defaults, "chat")
+			const key = "model_square_setting.hidden_models"
+			require.NoError(t, model.UpdateOption(key, `["gpt-image-*","chat"]`))
+			for _, invalid := range []string{`null`, `["*"]`, `["bad*rule"]`, `[" "]`, `[1]`} {
+				require.Error(t, model.UpdateOption(key, invalid))
+			}
+			guest := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))
+			assert.Contains(t, guest, "chat-plus")
+			assert.NotContains(t, guest, "chat")
+			assert.NotContains(t, guest, "gpt-image-test")
+			for _, role := range []int{common.RoleCommonUser, common.RoleAdminUser, common.RoleRootUser} {
+				want := []string{"chat-plus"}
+				if role != common.RoleCommonUser {
+					want = []string{"gpt-image-test", "chat", "chat-plus"}
+				}
+				viewer := model.UserBase{Role: role, Group: "default"}
+				rec := httptest.NewRecorder()
+				ctx, _ := gin.CreateTestContext(rec)
+				ctx.Set("id", 1042)
+				viewer.WriteContext(ctx)
+				ctx.Request = httptest.NewRequest(http.MethodGet, "/api/user/models?group=default", nil)
+				GetUserModels(ctx)
+				assert.ElementsMatch(t, want, decodeUserModelsResponse(t, rec))
+				for _, protocol := range []int{constant.ChannelTypeOpenAI, constant.ChannelTypeAnthropic, constant.ChannelTypeGemini} {
+					rec = httptest.NewRecorder()
+					ctx, _ = gin.CreateTestContext(rec)
+					viewer.WriteContext(ctx)
+					ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+					common.SetContextKey(ctx, constant.ContextKeyTokenModelLimitEnabled, true)
+					common.SetContextKey(ctx, constant.ContextKeyTokenModelLimit, map[string]bool{"chat-plus": true, "gpt-image-test": true})
+					ListModels(ctx, protocol)
+					assert.Contains(t, rec.Body.String(), `"chat-plus"`)
+					assert.NotContains(t, rec.Body.String(), `"chat"`)
+					assert.Equal(t, role != common.RoleCommonUser, strings.Contains(rec.Body.String(), `"gpt-image-test"`))
+				}
+			}
+			channel, err := model.GetChannel("default", "gpt-image-test", 0, nil)
+			require.NoError(t, err)
+			require.NotNil(t, channel)
+			assert.Equal(t, 1, channel.Id)
+			require.NoError(t, model.UpdateOption(key, "[]"))
+			restored := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))
+			assert.Contains(t, restored, "gpt-image-test")
+			assert.Contains(t, restored, "chat")
+		})
+	}
 }

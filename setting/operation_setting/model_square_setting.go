@@ -17,20 +17,22 @@ const (
 	ModelSquareMetricTokens   = "tokens"
 )
 
-// ModelSquareSetting holds the Recommended order of the model square.
+// ModelSquareSetting controls model discovery and the recommended order.
 type ModelSquareSetting struct {
-	SortMode   string   `json:"sort_mode"`   // manual, usage or mixed
-	SortMetric string   `json:"sort_metric"` // usage metric: requests or tokens
-	SortDays   int      `json:"sort_days"`   // usage period in days: 1, 7 or 30
-	SortModels []string `json:"sort_models"` // manual order, or the pinned models in mixed mode
+	HiddenModels []string `json:"hidden_models"` // exact names or prefixes ending in *
+	SortMode     string   `json:"sort_mode"`     // manual, usage or mixed
+	SortMetric   string   `json:"sort_metric"`   // usage metric: requests or tokens
+	SortDays     int      `json:"sort_days"`     // usage period in days: 1, 7 or 30
+	SortModels   []string `json:"sort_models"`   // manual order, or the pinned models in mixed mode
 }
 
 // An empty manual list keeps the model square in name order.
 var modelSquareSetting = ModelSquareSetting{
-	SortMode:   ModelSquareSortManual,
-	SortMetric: ModelSquareMetricTokens,
-	SortDays:   7,
-	SortModels: []string{},
+	HiddenModels: []string{"gpt-image-*"},
+	SortMode:     ModelSquareSortManual,
+	SortMetric:   ModelSquareMetricTokens,
+	SortDays:     7,
+	SortModels:   []string{},
 }
 
 func init() {
@@ -55,6 +57,18 @@ func ValidateModelSquareOption(key, value string) error {
 		valid = value == ModelSquareMetricRequests || value == ModelSquareMetricTokens
 	case "sort_days":
 		valid = slices.Contains([]string{"1", "7", "30"}, value)
+	case "hidden_models":
+		var rules []string
+		if common.UnmarshalJsonStr(value, &rules) != nil || rules == nil {
+			return common.NewMessage("Invalid model visibility rules")
+		}
+		for _, rule := range rules {
+			name := strings.TrimSuffix(rule, "*")
+			if name == "" || strings.TrimSpace(name) != name || strings.Contains(name, "*") {
+				return common.NewMessage("Invalid model visibility rules")
+			}
+		}
+		return nil
 	case "sort_models":
 		var names []string
 		valid = common.UnmarshalJsonStr(value, &names) == nil

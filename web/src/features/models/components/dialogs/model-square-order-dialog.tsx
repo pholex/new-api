@@ -29,9 +29,15 @@ import { toast } from 'sonner'
 
 import { AutoGroupOrderItem } from '@/components/auto-group-order-item'
 import { Dialog } from '@/components/dialog'
+import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
-import { FieldSet } from '@/components/ui/field'
+import {
+  Field,
+  FieldDescription,
+  FieldLabel,
+  FieldSet,
+} from '@/components/ui/field'
 import {
   Select,
   SelectContent,
@@ -62,6 +68,7 @@ import { getModelSquareUsage } from '../../api'
 import { modelsQueryKeys } from '../../lib'
 import type { ModelSquareUsage } from '../../types'
 
+const HIDDEN_KEY = 'model_square_setting.hidden_models'
 const MODE_KEY = 'model_square_setting.sort_mode'
 const METRIC_KEY = 'model_square_setting.sort_metric'
 const DAYS_KEY = 'model_square_setting.sort_days'
@@ -69,6 +76,7 @@ const MODELS_KEY = 'model_square_setting.sort_models'
 
 // The saved settings; with no setting the square stays in name order.
 const DEFAULT_ORDER = {
+  [HIDDEN_KEY]: [] as string[],
   [MODE_KEY]: 'manual',
   [METRIC_KEY]: 'tokens',
   [DAYS_KEY]: 7,
@@ -195,6 +203,11 @@ export function ModelSquareOrderDialog(props: ModelSquareOrderDialogProps) {
     )
   }
 
+  const hiddenRules = order[HIDDEN_KEY]
+  const invalidRule = hiddenRules.some((rule) => {
+    const name = rule.replace(/\*$/, '')
+    return !name || name.trim() !== name || name.includes('*')
+  })
   const modes = [
     { value: 'manual', label: t('Manual order') },
     { value: 'usage', label: t('Most used') },
@@ -223,7 +236,7 @@ export function ModelSquareOrderDialog(props: ModelSquareOrderDialogProps) {
     <Dialog
       open={props.open}
       onOpenChange={handleOpenChange}
-      title={t('Model square order')}
+      title={t('Model visibility and order')}
       description={t(
         'Choose the default order of the model square. Users can still pick another sort.'
       )}
@@ -236,7 +249,10 @@ export function ModelSquareOrderDialog(props: ModelSquareOrderDialogProps) {
           <Button
             onClick={handleSave}
             disabled={
-              draft === null || !optionsQuery.isSuccess || saveOrder.isPending
+              invalidRule ||
+              draft === null ||
+              !optionsQuery.isSuccess ||
+              saveOrder.isPending
             }
           >
             {t('Save')}
@@ -245,6 +261,33 @@ export function ModelSquareOrderDialog(props: ModelSquareOrderDialogProps) {
       }
     >
       <FieldSet disabled={!optionsQuery.isSuccess} className='min-w-0 gap-5'>
+        <Field>
+          <FieldLabel htmlFor='hidden-models'>
+            {t('Models hidden from non-admins')}
+          </FieldLabel>
+          <MultiSelect
+            id='hidden-models'
+            options={squareModels.map(({ model_name }) => ({
+              label: model_name,
+              value: model_name,
+            }))}
+            selected={hiddenRules}
+            onChange={(values) => update({ [HIDDEN_KEY]: values })}
+            placeholder={t('Select models')}
+            allowCreate
+            disabled={!optionsQuery.isSuccess || saveOrder.isPending}
+          />
+          <FieldDescription>
+            {t(
+              'Hide models from the model square, Playground and API lists without changing access. Enter a name or a prefix such as gpt-image-*. Clear all rules to stop filtering.'
+            )}
+          </FieldDescription>
+          {invalidRule && (
+            <p role='alert' className='text-destructive text-sm'>
+              {t('Invalid model visibility rules')}
+            </p>
+          )}
+        </Field>
         <div className='flex flex-col gap-2'>
           <div className='text-sm font-medium'>{t('Sort method')}</div>
           <ToggleGroup

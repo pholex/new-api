@@ -80,6 +80,38 @@ afterEach(() => {
 })
 
 describe('model square order dialog', () => {
+  it('saves a prefix and an exact hidden model without changing the order', async () => {
+    const put = mockApi({
+      'model_square_setting.hidden_models': '["gpt-image-*"]',
+    })
+    const user = userEvent.setup()
+    renderDialog()
+    expect(await screen.findByText('gpt-image-*')).toBeVisible()
+    await user.click(screen.getByLabelText('Models hidden from non-admins'))
+    await user.click(await screen.findByRole('option', { name: 'alpha' }))
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    expect(put).toHaveBeenCalledWith('/api/option/', {
+      key: 'model_square_setting.hidden_models',
+      value: '["gpt-image-*","alpha"]',
+    })
+  })
+
+  it('rejects a wildcard without a model prefix', async () => {
+    const put = mockApi({})
+    const user = userEvent.setup()
+    renderDialog()
+    const input = screen.getByLabelText('Models hidden from non-admins')
+    await waitFor(() => expect(input).toBeEnabled())
+    await user.type(input, '*{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Invalid model visibility rules'
+    )
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(put).not.toHaveBeenCalled()
+  })
+
   it('loads the saved order on open before allowing edits', async () => {
     let resolveOptions!: (value: Record<string, string>) => void
     const saved = new Promise<Record<string, string>>((resolve) => {

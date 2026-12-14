@@ -194,6 +194,32 @@ func buildOpenAIModel(modelName string, ownerByModel map[string]string) dto.Open
 	return oaiModel
 }
 
+// Model discovery is independent of relay permissions. Take one snapshot per
+// request because option reloads may reuse the backing array of a setting.
+type hiddenModelRules []string
+
+func hiddenModelsForViewer(c *gin.Context) hiddenModelRules {
+	if common.GetContextKeyInt(c, constant.ContextKeyUserRole) >= common.RoleAdminUser {
+		return nil
+	}
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return slices.Clone(operation_setting.GetModelSquareSetting().HiddenModels)
+}
+
+func (rules hiddenModelRules) matches(name string) bool {
+	for _, rule := range rules {
+		if prefix, ok := strings.CutSuffix(rule, "*"); ok {
+			if strings.HasPrefix(name, prefix) {
+				return true
+			}
+		} else if name == rule {
+			return true
+		}
+	}
+	return false
+}
+
 type modelListGroups struct {
 	userGroup   string
 	tokenGroup  string
@@ -263,7 +289,7 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	models := service.GetGroupsEnabledModels(ownerGroups)
+	models := slices.DeleteFunc(service.GetGroupsEnabledModels(ownerGroups), hiddenModelsForViewer(c).matches)
 	for _, modelName := range models {
 		if modelLimitEnable {
 			matchingName := ratio_setting.RoutingMatchModelName(modelName)
@@ -338,6 +364,7 @@ func ChannelListModels(c *gin.Context) {
 }
 
 func DashboardListModels(c *gin.Context) {
+	hidden := hiddenModelsForViewer(c)
 	modelsByChannel := make(map[int][]string, len(channelId2Models))
 	for channelType, models := range channelId2Models {
 		modelsByChannel[channelType] = append([]string(nil), models...)
@@ -346,6 +373,9 @@ func DashboardListModels(c *gin.Context) {
 		if models := channelTypePluginModels(channelType); len(models) > 0 {
 			modelsByChannel[channelType] = models
 		}
+	}
+	for channelType, names := range modelsByChannel {
+		modelsByChannel[channelType] = slices.DeleteFunc(names, hidden.matches)
 	}
 	c.JSON(200, gin.H{
 		"success": true,
@@ -362,7 +392,7 @@ func EnabledListModels(c *gin.Context) {
 
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
-	if aiModel, ok := openAIModelsMap[modelId]; ok {
+	if aiModel, ok := openAIModelsMap[modelId]; ok && !hiddenModelsForViewer(c).matches(modelId) {
 		switch modelType {
 		case constant.ChannelTypeAnthropic:
 			c.JSON(200, dto.AnthropicModel{
