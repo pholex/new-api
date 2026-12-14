@@ -2454,6 +2454,7 @@
     "Enter JSON to override request headers": "リクエストヘッダーを上書きする JSON を入力",
     "Enter key, format: AccessKey|SecretAccessKey|Region": "キーを入力してください、形式: AccessKey | SecretAccessKey | Region",
     "Enter key, one per line, format: AccessKey|SecretAccessKey|Region": "キーを入力してください。1行に1つ、形式: AccessKey | SecretAccessKey | Region",
+    "Enter Markdown, HTML, or a full HTTP or HTTPS URL. Links open in a new tab.": "Markdown、HTML、または完全な HTTP または HTTPS URL を入力してください。リンクは新しいタブで開きます。",
     "Enter model name": "モデル名を入力",
     "Enter new key to update": "更新する新しいキーを入力",
     "Enter new key to update, or leave empty to keep current key": "更新する新しいキーを入力するか、空欄にして現在のキーを保持",

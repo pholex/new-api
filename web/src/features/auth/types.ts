@@ -138,6 +138,7 @@ export interface SystemStatus {
     [key: string]: unknown
   }
   // Allow direct access to common properties
+  about_link?: string
   version?: string
   system_name?: string
   logo?: string

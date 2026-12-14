@@ -285,16 +285,14 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                     <FormLabel>{t('About')}</FormLabel>
                     <FormControl>
                       <Textarea
-                        placeholder={t(
-                          'Enter HTML code (e.g., <p>About us...</p>) or a URL (e.g., https://example.com) to embed as iframe'
-                        )}
+                        placeholder='https://example.com'
                         rows={4}
                         {...field}
                       />
                     </FormControl>
                     <FormDescription>
                       {t(
-                        'Supports HTML markup or iframe embedding. Enter HTML code directly, or provide a complete URL to automatically embed it as an iframe.'
+                        'Enter Markdown, HTML, or a full HTTP or HTTPS URL. Links open in a new tab.'
                       )}
                     </FormDescription>
                     <FormMessage />

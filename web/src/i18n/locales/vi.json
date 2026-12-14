@@ -2454,6 +2454,7 @@
     "Enter JSON to override request headers": "Nhập JSON để ghi đè header yêu cầu",
     "Enter key, format: AccessKey|SecretAccessKey|Region": "Nhập khóa, định dạng: AccessKey|SecretAccessKey|Region",
     "Enter key, one per line, format: AccessKey|SecretAccessKey|Region": "Nhập khóa, mỗi dòng một khóa, định dạng: AccessKey|SecretAccessKey|Region",
+    "Enter Markdown, HTML, or a full HTTP or HTTPS URL. Links open in a new tab.": "Nhập Markdown, HTML hoặc URL HTTP hay HTTPS đầy đủ. Liên kết sẽ mở trong thẻ mới.",
     "Enter model name": "Nhập tên mô hình",
     "Enter new key to update": "Nhập khóa mới để cập nhật",
     "Enter new key to update, or leave empty to keep current key": "Nhập khóa mới để cập nhật, hoặc để trống để giữ khóa hiện tại",

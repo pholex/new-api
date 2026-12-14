@@ -2454,6 +2454,7 @@
     "Enter JSON to override request headers": "Entrez du JSON pour remplacer les en-têtes",
     "Enter key, format: AccessKey|SecretAccessKey|Region": "Entrez la clé, format : AccessKey|SecretAccessKey|Region",
     "Enter key, one per line, format: AccessKey|SecretAccessKey|Region": "Entrez la clé, une par ligne, format : AccessKey|SecretAccessKey|Region",
+    "Enter Markdown, HTML, or a full HTTP or HTTPS URL. Links open in a new tab.": "Saisissez du Markdown, du HTML ou une URL HTTP ou HTTPS complète. Les liens s’ouvrent dans un nouvel onglet.",
     "Enter model name": "Entrez le nom du modèle",
     "Enter new key to update": "Saisir la nouvelle clé à mettre à jour",
     "Enter new key to update, or leave empty to keep current key": "Saisir la nouvelle clé à mettre à jour, ou laisser vide pour conserver la clé actuelle",

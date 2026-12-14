@@ -2454,6 +2454,7 @@
     "Enter JSON to override request headers": "Введите JSON для переопределения заголовков",
     "Enter key, format: AccessKey|SecretAccessKey|Region": "Введите ключ, формат: AccessKey|SecretAccessKey|Region",
     "Enter key, one per line, format: AccessKey|SecretAccessKey|Region": "Введите ключ, по одному на строку, формат: AccessKey|SecretAccessKey|Region",
+    "Enter Markdown, HTML, or a full HTTP or HTTPS URL. Links open in a new tab.": "Введите Markdown, HTML или полный URL с протоколом HTTP или HTTPS. Ссылки открываются в новой вкладке.",
     "Enter model name": "Введите имя модели",
     "Enter new key to update": "Введите новый ключ для обновления",
     "Enter new key to update, or leave empty to keep current key": "Введите новый ключ для обновления или оставьте пустым, чтобы сохранить текущий ключ",

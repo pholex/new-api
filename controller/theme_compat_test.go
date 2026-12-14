@@ -45,3 +45,31 @@ func TestGetStatusAdvertisesDefaultDashboard(t *testing.T) {
 	assert.True(t, payload.Success)
 	assert.Equal(t, "default", payload.Data["theme"])
 }
+
+func TestGetStatusAboutLink(t *testing.T) {
+	previous := common.OptionMap
+	t.Cleanup(func() { common.OptionMap = previous })
+	for _, tc := range []struct{ content, link string }{
+		{" https://docs.example.org/ ", "https://docs.example.org/"},
+		{"# About", ""},
+		{"<p>About</p>", ""},
+		{"javascript:alert(1)", ""},
+		{"https://example.org/\n# Header", ""},
+		{"", ""},
+	} {
+		common.OptionMap = map[string]string{"About": tc.content}
+		response := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(response)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/status", nil)
+		GetStatus(c)
+		var payload struct {
+			Data map[string]any `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &payload))
+		if tc.link == "" {
+			assert.NotContains(t, payload.Data, "about_link")
+			continue
+		}
+		assert.Equal(t, tc.link, payload.Data["about_link"])
+	}
+}

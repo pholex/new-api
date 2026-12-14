@@ -2454,6 +2454,7 @@
     "Enter JSON to override request headers": "输入 JSON 以覆盖请求头",
     "Enter key, format: AccessKey|SecretAccessKey|Region": "请输入密钥，格式：AccessKey|SecretAccessKey|Region",
     "Enter key, one per line, format: AccessKey|SecretAccessKey|Region": "请输入密钥（每行一个），格式：AccessKey|SecretAccessKey|Region",
+    "Enter Markdown, HTML, or a full HTTP or HTTPS URL. Links open in a new tab.": "可输入 Markdown、HTML 或完整的 HTTP 或 HTTPS 网址。网址会在新标签页中打开。",
     "Enter model name": "请输入模型名称",
     "Enter new key to update": "输入新密钥以更新",
     "Enter new key to update, or leave empty to keep current key": "输入新密钥以更新，或留空以保留当前密钥",

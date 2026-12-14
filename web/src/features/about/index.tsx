@@ -17,11 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Construction } from 'lucide-react'
+import { Construction, ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { EmptyState } from '@/components/empty-state'
 import { PublicLayout } from '@/components/layout'
+import { NavLinkItem } from '@/components/layout/components/nav-link-item'
 import { RichContent } from '@/components/rich-content'
+import { buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { isHttpUrl, isLikelyHtml } from '@/lib/content-format'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -122,7 +125,7 @@ export function About() {
 
   const rawContent = data?.data?.trim() ?? ''
   const hasContent = rawContent.length > 0
-  const isUrl = hasContent && isHttpUrl(rawContent)
+  const isUrl = /^https?:\/\/\S+$/i.test(rawContent) && isHttpUrl(rawContent)
   const contentIsHtml = hasContent && isLikelyHtml(rawContent)
 
   if (isLoading) {
@@ -148,12 +151,21 @@ export function About() {
 
   if (isUrl) {
     return (
-      <PublicLayout showMainContainer={false}>
-        <iframe
-          src={rawContent}
-          className='h-[calc(100vh-3.5rem)] w-full border-0'
+      <PublicLayout>
+        <EmptyState
+          icon={ExternalLink}
           title={t('About')}
-          sandbox='allow-forms allow-popups allow-popups-to-escape-sandbox allow-scripts'
+          description={new URL(rawContent).host}
+          action={
+            <NavLinkItem
+              className={buttonVariants({ variant: 'outline' })}
+              link={{
+                title: t('Open in new tab'),
+                href: rawContent,
+                external: true,
+              }}
+            />
+          }
         />
       </PublicLayout>
     )

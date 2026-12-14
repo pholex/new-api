@@ -2454,6 +2454,7 @@
     "Enter JSON to override request headers": "Enter JSON to override request headers",
     "Enter key, format: AccessKey|SecretAccessKey|Region": "Enter key, format: AccessKey|SecretAccessKey|Region",
     "Enter key, one per line, format: AccessKey|SecretAccessKey|Region": "Enter key, one per line, format: AccessKey|SecretAccessKey|Region",
+    "Enter Markdown, HTML, or a full HTTP or HTTPS URL. Links open in a new tab.": "Enter Markdown, HTML, or a full HTTP or HTTPS URL. Links open in a new tab.",
     "Enter model name": "Enter model name",
     "Enter new key to update": "Enter new key to update",
     "Enter new key to update, or leave empty to keep current key": "Enter new key to update, or leave empty to keep current key",

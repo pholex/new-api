@@ -131,6 +131,13 @@ func GetStatus(c *gin.Context) {
 	}
 
 	// 根据启用状态注入可选内容
+	// Only expose a standalone web URL in the header, never the page body.
+	about := strings.TrimSpace(common.OptionMap["About"])
+	if link, err := url.Parse(about); err == nil && link.Hostname() != "" &&
+		(link.Scheme == "https" || link.Scheme == "http") && !strings.ContainsAny(about, " \t\r\n") {
+		data["about_link"] = about
+	}
+
 	if cs.ApiInfoEnabled {
 		data["api_info"] = console_setting.GetApiInfo()
 	}
