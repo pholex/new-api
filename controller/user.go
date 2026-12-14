@@ -644,10 +644,12 @@ func GetUserModels(c *gin.Context) {
 			groupsToQuery = []string{group}
 		}
 	}
+	models := slices.DeleteFunc(service.GetGroupsEnabledModels(groupsToQuery), hiddenModelsForViewer(c).matches)
+	service.SortVisibleModels(models)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    slices.DeleteFunc(service.GetGroupsEnabledModels(groupsToQuery), hiddenModelsForViewer(c).matches),
+		"data":    models,
 	})
 }
 

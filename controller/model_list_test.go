@@ -398,7 +398,12 @@ func TestGetUserModelsFiltersByRequestedGroup(t *testing.T) {
 	require.Empty(t, decodeUserModelsResponse(t, vipRecorder))
 }
 
-func TestGetUserModelsExpandsAutoGroupsInConfiguredOrder(t *testing.T) {
+func TestGetUserModelsSortsAfterMergingAutoGroups(t *testing.T) {
+	cfg := operation_setting.GetModelSquareSetting()
+	original := *cfg
+	t.Cleanup(func() { *cfg = original })
+	cfg.SortMode = operation_setting.ModelSquareSortManual
+	cfg.SortModels = []string{"zz-unavailable-model", "zz-shared-model"}
 	originalAutoGroups := setting.AutoGroups2JsonString()
 	originalUsableGroups := setting.UserUsableGroups2JSONString()
 	originalSpecialGroups := ratio_setting.GetGroupRatioSetting().GroupSpecialUsableGroup.ReadAll()
@@ -442,10 +447,7 @@ func TestGetUserModelsExpandsAutoGroupsInConfiguredOrder(t *testing.T) {
 
 	GetUserModels(context)
 
-	models := decodeUserModelsResponse(t, recorder)
-	require.Len(t, models, 3)
-	assert.ElementsMatch(t, []string{"zz-vip-model", "zz-shared-model"}, models[:2])
-	assert.Equal(t, "zz-default-model", models[2])
+	assert.Equal(t, []string{"zz-shared-model", "zz-default-model", "zz-vip-model"}, decodeUserModelsResponse(t, recorder))
 }
 
 func TestListModelsIncludesTieredBillingModel(t *testing.T) {
@@ -756,6 +758,15 @@ func TestModelDiscoveryVisibility(t *testing.T) {
 				payload := decodeListModelsPayload(t, rec)
 				require.Len(t, payload.Data, 2)
 				assert.Equal(t, order, []string{payload.Data[0].Id, payload.Data[1].Id})
+				for _, path := range []string{"/api/user/models", "/api/user/models?group=default"} {
+					rec := httptest.NewRecorder()
+					ctx, _ := gin.CreateTestContext(rec)
+					ctx.Request = httptest.NewRequest(http.MethodGet, path, nil)
+					ctx.Set("id", 1042)
+					common.SetContextKey(ctx, constant.ContextKeyUserRole, common.RoleCommonUser)
+					GetUserModels(ctx)
+					assert.Equal(t, order, decodeUserModelsResponse(t, rec), path)
+				}
 			}
 			const key = "model_square_setting.hidden_models"
 			require.NoError(t, model.UpdateOption(key, `["gpt-image-*","chat"]`))

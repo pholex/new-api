@@ -1,5 +1,9 @@
 # TokenWeave changes for new-api
 
+## 20261214.6 · 2026-12-14
+
+- Apply the configured model order to Playground and API key model selectors after filtering by group and visibility.
+
 ## 20261214.5 · 2026-12-14
 
 - Open source IP analytics and model IP filtering to signed-in users for their own usage. Keep cross-user analytics restricted to administrators.
