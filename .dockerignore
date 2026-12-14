@@ -10,3 +10,17 @@ docs
 /web/node_modules
 /web/dist
 !THIRD-PARTY-LICENSES.md
+
+# Local operations, credentials and database backups
+/deploy
+/backups
+/data
+**/.env
+**/.env.*
+**/.claude
+**/.ruff_cache
+**/.DS_Store
+**/*.dump
+**/*.sql.gz
+**/*.key
+**/*.pem
