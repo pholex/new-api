@@ -476,7 +476,7 @@ func TestSecurityEnrollmentAccessTokenStepUpBoundaries(t *testing.T) {
 	t.Run("token scope gates verification", func(t *testing.T) {
 		user, _ := setupSecurityEnrollmentTest(t)
 		readOnly, _ := createScopedAccessToken(t, user.Id, 0, "profile:read")
-		full, _ := createScopedAccessToken(t, user.Id, 0, "account_security:write", "profile:read", "user:write")
+		full, _ := createScopedAccessToken(t, user.Id, 0, "account_security:write", "profile:read", "user:write", "api_key:write", "api_key:reveal")
 		router := newAccessTokenTestRouter()
 		for _, request := range []struct {
 			name, credential, path, body string
@@ -485,6 +485,7 @@ func TestSecurityEnrollmentAccessTokenStepUpBoundaries(t *testing.T) {
 			{"verify without account security", readOnly, "/api/verify", `{"scope":"2fa.setup","method":"password","password":"enrollment-password"}`},
 			{"token creation", full, "/api/verify", `{"scope":"access_token.generate","method":"password","password":"enrollment-password","context":{"scopes":["profile:read"],"expires_at":0}}`},
 			{"token grant change", full, "/api/verify", `{"scope":"access_token.update","method":"password","password":"enrollment-password","context":{"token_id":1,"scopes":["profile:read"]}}`},
+			{"API key rotation", full, "/api/verify", `{"scope":"token.rotate","method":"password","password":"enrollment-password","context":{"token_id":1}}`},
 			{"token revocation", full, "/api/verify", `{"scope":"access_token.revoke","method":"password","password":"enrollment-password","context":{"legacy":true}}`},
 		} {
 			method := http.MethodPost
@@ -776,6 +777,9 @@ func TestSecurityEnrollmentOperationContext(t *testing.T) {
 		{"update access token without grant", "access_token.update", `{"token_id":3}`, service.ErrVerificationContextInvalid},
 		{"update access token empty grant", "access_token.update", `{"token_id":3,"scopes":[]}`, service.ErrVerificationContextInvalid},
 		{"update access token target injection", "access_token.update", `{"token_id":3,"scopes":["profile:read"],"user_id":42}`, service.ErrVerificationContextInvalid},
+		{"rotate without target", "token.rotate", `{}`, service.ErrVerificationContextInvalid},
+		{"rotate nonpositive target", "token.rotate", `{"token_id":0}`, service.ErrVerificationContextInvalid},
+		{"rotate target injection", "token.rotate", `{"token_id":1,"user_id":2}`, service.ErrVerificationContextInvalid},
 		{"revoke access token", "access_token.revoke", `{"token_id":3}`, nil},
 		{"revoke legacy access token", "access_token.revoke", `{"legacy":true}`, nil},
 		{"revoke access token without target", "access_token.revoke", ``, service.ErrVerificationContextInvalid},
@@ -1880,4 +1884,72 @@ func TestSecurityEnrollmentRejectsChangedFirstFactorPolicy(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestTokenRotation(t *testing.T) {
+	u, identity := setupSecurityEnrollmentTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+	token := model.Token{UserId: u.Id, Key: "old-test-key", Name: "owned", Status: common.TokenStatusDisabled, Group: "default", UsedQuota: 23, RemainQuota: 51, ExpiredTime: time.Now().Unix() + 3600, ModelLimitsEnabled: true, ModelLimits: "example"}
+	require.NoError(t, model.DB.Create(&token).Error)
+	foreign := model.Token{UserId: u.Id + 1, Key: "foreign-test-key", Name: "other"}
+	require.NoError(t, model.DB.Create(&foreign).Error)
+	before, err := model.GetTokenById(token.Id)
+	require.NoError(t, err)
+	router := gin.New()
+	router.POST("/api/token/:id/rotate", func(c *gin.Context) {
+		c.Set("id", identity.UserID)
+		c.Set("role", common.RoleCommonUser)
+		c.Set("session_id", identity.SessionID)
+		c.Set("auth_version", identity.UserAuthVersion)
+		c.Set("session_version", identity.SessionVersion)
+	}, middleware.TokenOperationAudit(), middleware.DisableCache(), RotateTokenKey)
+	request := func(id int, proof string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", fmt.Sprintf("/api/token/%d/rotate", id), nil)
+		r.Header.Set("X-Security-Proof", proof)
+		router.ServeHTTP(w, r)
+		return w
+	}
+	issue := func(id int) string {
+		return issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: "token.rotate", Context: []byte(fmt.Sprintf(`{"token_id":%d}`, id))}, "password")
+	}
+	require.Equal(t, 403, request(token.Id, "").Code)
+	expired := issue(token.Id)
+	require.NoError(t, model.DB.Model(&model.AuthFlow{}).Where("purpose = ?", model.AuthFlowPurposeSecurityProof).Update("expires_at", time.Now().Add(-time.Second)).Error)
+	require.Contains(t, request(token.Id, expired).Body.String(), "SECURITY_PROOF_EXPIRED")
+	require.Equal(t, 403, request(token.Id, issue(foreign.Id)).Code)
+	require.Equal(t, 409, request(foreign.Id, issue(foreign.Id)).Code)
+	other, err := model.GetTokenById(foreign.Id)
+	require.NoError(t, err)
+	assert.Equal(t, foreign.Key, other.Key)
+	unchanged, err := model.GetTokenById(token.Id)
+	require.NoError(t, err)
+	require.Equal(t, before, unchanged)
+	proof := issue(token.Id)
+	response := request(token.Id, proof)
+	require.Equal(t, 200, response.Code)
+	assert.Contains(t, response.Header().Get("Cache-Control"), "no-store")
+	require.Contains(t, request(token.Id, proof).Body.String(), "SECURITY_PROOF_CONSUMED")
+	after, err := model.GetTokenById(token.Id)
+	require.NoError(t, err)
+	require.NotEmpty(t, after.Key)
+	require.NotEqual(t, before.Key, after.Key)
+	var events []model.AuditLog
+	require.NoError(t, model.LOG_DB.Where("action = ?", "token.rotate").Find(&events).Error)
+	require.Len(t, events, 6)
+	successes := 0
+	for _, event := range events {
+		if event.Success {
+			successes++
+		}
+	}
+	assert.Equal(t, 1, successes)
+	audit, err := common.Marshal(events)
+	require.NoError(t, err)
+	for _, secret := range []string{before.Key, after.Key, proof} {
+		assert.False(t, strings.Contains(string(audit), secret))
+		assert.False(t, strings.Contains(response.Body.String(), secret))
+	}
+	after.Key = before.Key
+	assert.Equal(t, before, after)
 }

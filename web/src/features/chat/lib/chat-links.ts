@@ -45,7 +45,8 @@ export type ActiveApiKey = {
   status: number
 }
 
-const HTTP_REGEX = /^https?:\/\//i
+export const CHERRY_STUDIO_URL =
+  'cherrystudio://providers/api-keys?v=1&data={cherryConfig}'
 
 function toBase64(value: string) {
   if (typeof window !== 'undefined' && typeof window.btoa === 'function') {
@@ -74,24 +75,8 @@ function toBase64(value: string) {
   return ''
 }
 
-export function detectChatLinkType(url: string): ChatLinkType {
-  if (HTTP_REGEX.test(url)) {
-    return 'web'
-  }
-  if (url.toLowerCase().startsWith('fluent')) {
-    return 'fluent'
-  }
-  return 'custom-protocol'
-}
-
 export function chatLinkRequiresApiKey(url: string): boolean {
-  return (
-    url.includes('{key}') ||
-    url.includes('{cherryConfig}') ||
-    url.includes('{aionuiConfig}') ||
-    url.includes('{deepchatConfig}') ||
-    url.includes('{aqbotConfig}')
-  )
+  return url === CHERRY_STUDIO_URL
 }
 
 export function parseChatConfig(raw: RawChatConfig): ChatPreset[] {
@@ -109,39 +94,24 @@ export function parseChatConfig(raw: RawChatConfig): ChatPreset[] {
     return []
   }
 
-  return parsed
-    .map((entry, index) => {
-      if (
-        !entry ||
-        typeof entry !== 'object' ||
-        Array.isArray(entry) ||
-        Object.keys(entry).length !== 1
-      ) {
-        return null
-      }
-
-      const [name, value] = Object.entries(entry)[0]
-      if (typeof value !== 'string' || typeof name !== 'string') {
-        return null
-      }
-
-      const url = value.trim()
-      if (!url) {
-        return null
-      }
-
-      return {
-        id: String(index),
-        name,
-        url,
-        type: detectChatLinkType(url),
-      } satisfies ChatPreset
-    })
-    .filter((item): item is ChatPreset => item !== null)
-}
-
-function replaceToken(source: string, token: string, value: string) {
-  return source.split(token).join(value)
+  // Cached status may still contain third-party destinations from older versions.
+  const enabled = parsed.some(
+    (entry) =>
+      entry &&
+      typeof entry === 'object' &&
+      !Array.isArray(entry) &&
+      Object.keys(entry).length === 1 &&
+      entry['Cherry Studio'] === CHERRY_STUDIO_URL
+  )
+  if (!enabled) return []
+  return [
+    {
+      id: '0',
+      name: 'Cherry Studio',
+      url: CHERRY_STUDIO_URL,
+      type: 'custom-protocol',
+    },
+  ]
 }
 
 function normalizeApiKey(apiKey: string): string {
@@ -155,61 +125,14 @@ export function resolveChatUrl({
   apiKey,
   serverAddress,
 }: ResolveChatUrlParams): string {
-  let url = template
-  const safeServerAddress = serverAddress || ''
-
-  const safeApiKey = normalizeApiKey(apiKey || '')
-
-  if (url.includes('{cherryConfig}')) {
-    const payload = {
-      id: 'new-api',
-      baseUrl: safeServerAddress,
-      apiKey: safeApiKey,
-    }
-    const encoded = encodeURIComponent(toBase64(JSON.stringify(payload)))
-    return replaceToken(url, '{cherryConfig}', encoded)
+  if (template !== CHERRY_STUDIO_URL || !apiKey?.trim()) return ''
+  const payload = {
+    id: 'new-api',
+    baseUrl: serverAddress,
+    apiKey: normalizeApiKey(apiKey),
   }
-
-  if (url.includes('{aionuiConfig}')) {
-    const payload = {
-      platform: 'new-api',
-      baseUrl: safeServerAddress,
-      apiKey: safeApiKey,
-    }
-    const encoded = encodeURIComponent(toBase64(JSON.stringify(payload)))
-    return replaceToken(url, '{aionuiConfig}', encoded)
-  }
-
-  if (url.includes('{deepchatConfig}')) {
-    const payload = {
-      id: 'new-api',
-      baseUrl: safeServerAddress,
-      apiKey: safeApiKey,
-    }
-    const encoded = encodeURIComponent(toBase64(JSON.stringify(payload)))
-    return replaceToken(url, '{deepchatConfig}', encoded)
-  }
-
-  if (url.includes('{aqbotConfig}')) {
-    const query = [
-      `name=${encodeURIComponent('New API')}`,
-      `baseurl=${encodeURIComponent(safeServerAddress)}`,
-      `apikey=${encodeURIComponent(safeApiKey)}`,
-      'type=openai',
-    ].join('&')
-    return replaceToken(url, '{aqbotConfig}', query)
-  }
-
-  if (safeServerAddress) {
-    const encodedAddress = encodeURIComponent(safeServerAddress)
-    url = replaceToken(url, '{address}', encodedAddress)
-  }
-
-  if (safeApiKey) {
-    url = replaceToken(url, '{key}', safeApiKey)
-  }
-
-  return url
+  const encoded = encodeURIComponent(toBase64(JSON.stringify(payload)))
+  return CHERRY_STUDIO_URL.replace('{cherryConfig}', encoded)
 }
 
 export function getFirstActiveKey(

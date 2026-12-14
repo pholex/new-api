@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
@@ -127,6 +128,27 @@ func setTokenAutoGroups(c *gin.Context, token *model.Token, groups []string) boo
 		return false
 	}
 	return true
+}
+
+func RotateTokenKey(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid ID"))
+		return
+	}
+	context, err := common.Marshal(service.TokenRotateContext{TokenID: id})
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Please try again later."))
+		return
+	}
+	if middleware.RequireSecurityProof(c, service.VerificationOperation{Scope: service.VerificationScopeTokenRotate, Context: context}) == nil {
+		return
+	}
+	if err := model.RotateTokenKey(id, c.GetInt("id")); err != nil {
+		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("Failed to rotate API key."))
+		return
+	}
+	common.ApiSuccess(c, nil)
 }
 
 func GetAllTokens(c *gin.Context) {

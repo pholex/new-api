@@ -237,6 +237,7 @@ var accessTokenVerificationScopes = map[string]string{
 	VerificationScopeAccountDelete:         "account_security:write",
 	VerificationScopeAccessTokenGenerate:   "",
 	VerificationScopeAccessTokenUpdate:     "",
+	VerificationScopeTokenRotate:           "",
 	VerificationScopeAccessTokenRevoke:     "",
 	VerificationScopeLogin:                 "",
 }

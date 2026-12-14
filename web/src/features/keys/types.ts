@@ -110,6 +110,7 @@ export interface TokenAutoGroupsConfig {
 export type ApiKeysDialogType =
   | 'create'
   | 'update'
+  | 'rotate'
   | 'delete'
   | 'batch-delete'
   | 'cc-switch'

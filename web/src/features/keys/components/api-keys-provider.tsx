@@ -33,6 +33,7 @@ type ApiKeysContextType = {
   setCurrentRow: React.Dispatch<React.SetStateAction<ApiKey | null>>
   refreshTrigger: number
   triggerRefresh: () => void
+  clearKeyCache: () => void
   resolvedKey: string
   setResolvedKey: React.Dispatch<React.SetStateAction<string>>
   resolveRealKey: (id: number) => Promise<string | null>
@@ -63,6 +64,17 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(copiedTimerRef.current)
   }, [])
 
+  // Responses that started before a rotation must not repopulate the cache.
+  const cacheGeneration = useRef(0)
+  const clearKeyCache = useCallback(() => {
+    cacheGeneration.current++
+    pendingRequests.current = {}
+    setResolvedKeys({})
+    setResolvedKey('')
+    setLoadingKeys({})
+    setCopiedKeyId(null)
+  }, [])
+
   const markKeyCopied = useCallback((id: number) => {
     setCopiedKeyId(id)
     clearTimeout(copiedTimerRef.current)
@@ -78,10 +90,12 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
       if (resolvedKeys[id]) return resolvedKeys[id]
       if (id in pendingRequests.current) return pendingRequests.current[id]
 
+      const generation = cacheGeneration.current
       const request = (async () => {
         setLoadingKeys((prev) => ({ ...prev, [id]: true }))
         try {
           const res = await fetchTokenKey(id)
+          if (generation !== cacheGeneration.current) return null
           if (res.success && res.data?.key) {
             const fullKey = `sk-${res.data.key}`
             setResolvedKeys((prev) => ({ ...prev, [id]: fullKey }))
@@ -93,12 +107,14 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
           handleServerError(error, t(ERROR_MESSAGES.UNEXPECTED))
           return null
         } finally {
-          delete pendingRequests.current[id]
-          setLoadingKeys((prev) => {
-            const next = { ...prev }
-            delete next[id]
-            return next
-          })
+          if (generation === cacheGeneration.current) {
+            delete pendingRequests.current[id]
+            setLoadingKeys((prev) => {
+              const next = { ...prev }
+              delete next[id]
+              return next
+            })
+          }
         }
       })()
 
@@ -110,6 +126,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
 
   const resolveRealKeysBatch = useCallback(
     async (ids: number[]): Promise<Record<number, string>> => {
+      const generation = cacheGeneration.current
       const uncachedIds = ids.filter((id) => !resolvedKeys[id])
       if (uncachedIds.length === 0) {
         const result: Record<number, string> = {}
@@ -123,6 +140,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const res = await fetchTokenKeysBatch(uncachedIds)
+        if (generation !== cacheGeneration.current) return {}
         if (res.success && res.data?.keys) {
           const newKeys: Record<number, string> = {}
           for (const [idStr, key] of Object.entries(res.data.keys)) {
@@ -142,12 +160,14 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
         handleServerError(error, t(ERROR_MESSAGES.UNEXPECTED))
         return {}
       } finally {
-        for (const id of uncachedIds) {
-          setLoadingKeys((prev) => {
-            const next = { ...prev }
-            delete next[id]
-            return next
-          })
+        if (generation === cacheGeneration.current) {
+          for (const id of uncachedIds) {
+            setLoadingKeys((prev) => {
+              const next = { ...prev }
+              delete next[id]
+              return next
+            })
+          }
         }
       }
     },
@@ -163,6 +183,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
         setCurrentRow,
         refreshTrigger,
         triggerRefresh,
+        clearKeyCache,
         resolvedKey,
         setResolvedKey,
         resolveRealKey,

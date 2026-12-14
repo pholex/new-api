@@ -85,6 +85,18 @@ export async function updateApiKey(
   return res.data
 }
 
+export async function rotateApiKey(
+  id: number,
+  proof: string
+): Promise<ApiResponse> {
+  const response = await api.post(`/api/token/${id}/rotate`, undefined, {
+    headers: { 'X-Security-Proof': proof },
+    skipBusinessError: true,
+    skipErrorHandler: true,
+  })
+  return response.data
+}
+
 // Delete a single API key
 export async function deleteApiKey(id: number): Promise<ApiResponse> {
   const res = await api.delete(`/api/token/${id}/`)

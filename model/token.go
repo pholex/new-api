@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 type Token struct {
@@ -302,6 +303,36 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 		}
 	}
 	return token, nil
+}
+
+// RotateTokenKey preserves the existing token ID, policy and accounting. Never
+// include either credential in SQL traces, even on a failed unique constraint.
+func RotateTokenKey(id, userID int) error {
+	if id <= 0 || userID <= 0 {
+		return gorm.ErrRecordNotFound
+	}
+	key, err := common.GenerateKey()
+	if err != nil {
+		return err
+	}
+	return DB.Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
+		var current Token
+		if err := lockForUpdate(tx).Select("id", "key").Where("id = ? AND user_id = ?", id, userID).First(&current).Error; err != nil {
+			return err
+		}
+		// A failed invalidation must leave the old credential in the database.
+		if err := invalidateTokenCacheForMutation(current.Key); err != nil {
+			return err
+		}
+		result := tx.Model(&Token{}).Where(&Token{Id: id, UserId: userID, Key: current.Key}).UpdateColumn("key", key)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
 }
 
 func (token *Token) Insert() error {

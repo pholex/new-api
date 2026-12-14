@@ -621,7 +621,16 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 	return tx.Commit().Error
 }
 
+// InitDefaultSettings applies only at account creation. Older accounts omit
+// record_ip_log when the user has opted out, so reads must not default it on.
+func (user *User) InitDefaultSettings() {
+	if user.Setting == "" {
+		user.SetSetting(dto.UserSetting{RecordIpLog: true})
+	}
+}
+
 func (user *User) prepareForInsert(tx *gorm.DB) error {
+	user.InitDefaultSettings()
 	user.Email = NormalizeEmail(user.Email)
 	if err := ensureEmailAvailableWithTx(tx, user.Email, 0); err != nil {
 		return err
@@ -681,13 +690,6 @@ func (user *User) Insert(inviterId int) error {
 			user.Quota = common.QuotaForNewUser
 			user.AffCode = common.GetRandomString(4)
 
-			// 初始化用户设置，包括默认的边栏配置
-			if user.Setting == "" {
-				defaultSetting := dto.UserSetting{}
-				// 这里暂时不设置SidebarModules，因为需要在用户创建后根据角色设置
-				user.SetSetting(defaultSetting)
-			}
-
 			return tx.Create(user).Error
 		})
 	}); err != nil {
@@ -744,12 +746,6 @@ func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 		}
 		user.Quota = common.QuotaForNewUser
 		user.AffCode = common.GetRandomString(4)
-
-		// 初始化用户设置
-		if user.Setting == "" {
-			defaultSetting := dto.UserSetting{}
-			user.SetSetting(defaultSetting)
-		}
 
 		return tx.Create(user).Error
 	})

@@ -39,6 +39,7 @@ const TOKEN_AUDIT_OPERATIONS: Record<
   string,
   { labelKey: string; namedKey?: string }
 > = {
+  'token.rotate': { labelKey: 'Rotate API key' },
   'token.create': {
     labelKey: 'Create API token',
     namedKey: 'Create API token “{{name}}”',

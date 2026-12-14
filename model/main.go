@@ -85,6 +85,7 @@ func createRootAccountIfNeed() error {
 			AccessToken: nil,
 			Quota:       100000000,
 		}
+		rootUser.InitDefaultSettings()
 		DB.Create(&rootUser)
 	}
 	return nil

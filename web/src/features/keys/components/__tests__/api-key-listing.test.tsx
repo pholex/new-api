@@ -54,6 +54,7 @@ import { apiKeySchema, type ApiKey } from '../../types'
 import { ApiKeyQuotaCell } from '../api-key-quota-cell'
 import { useApiKeysColumns } from '../api-keys-columns'
 import { ApiKeysProvider } from '../api-keys-provider'
+import { ApiKeysRotateDialog } from '../api-keys-rotate-dialog'
 import { ApiKeysTable } from '../api-keys-table'
 
 const now = 1_700_000_000_000
@@ -298,6 +299,7 @@ function KeysPage() {
   return (
     <ApiKeysProvider>
       <ApiKeysTable />
+      <ApiKeysRotateDialog />
       <Toaster />
     </ApiKeysProvider>
   )
@@ -306,6 +308,19 @@ function KeysPage() {
 async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
   let currentKey = { ...key, status, ...overrides }
   vi.mocked(api.get).mockImplementation(async (url) => {
+    if (url === '/api/verify/methods') {
+      return {
+        data: {
+          success: true,
+          data: {
+            scope: 'token.rotate',
+            methods: [{ method: '2fa', available: true }],
+            oauth_providers: [],
+            password_encryption_enabled: false,
+          },
+        },
+      }
+    }
     if (url.startsWith('/api/token/')) {
       return {
         data: { success: true, data: { items: [currentKey], total: 1 } },
@@ -524,4 +539,62 @@ it('keeps mobile quota readable and opens complete model and IP restrictions by 
   details = await screen.findByRole('dialog')
   expect(within(details).getByText('192.0.2.1')).toBeVisible()
   expect(within(details).getByText('2001:db8::1')).toBeVisible()
+})
+
+it('requires confirmation and a bound proof, then copies the replacement instead of a cached key', async () => {
+  const user = userEvent.setup()
+  const { post } = await renderKeysPage()
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+  const choose = async (name: string) => {
+    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    await user.click(await screen.findByRole('menuitem', { name }))
+  }
+  await choose('Copy Key')
+  await waitFor(() =>
+    expect(copy).toHaveBeenCalledWith('sk-fake-key-for-test-only')
+  )
+  post.mockClear()
+  await choose('Rotate API key')
+  await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+  expect(post).not.toHaveBeenCalled()
+  await choose('Rotate API key')
+  await user.click(await screen.findByRole('button', { name: 'Continue' }))
+  const code = await screen.findByLabelText('Authenticator code or backup code')
+  expect(post).not.toHaveBeenCalled()
+  post
+    .mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          scope: 'token.rotate',
+          method: '2fa',
+          proof_token: 'test-proof',
+          expires_at: Math.floor(Date.now() / 1000) + 60,
+        },
+      },
+    })
+    .mockResolvedValueOnce({ data: { success: true } })
+    .mockResolvedValueOnce({
+      data: { success: true, data: { key: 'replacement-for-test' } },
+    })
+  await user.type(code, '123456')
+  await user.click(screen.getByRole('button', { name: 'Verify' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/token/7/rotate',
+      undefined,
+      expect.objectContaining({ headers: { 'X-Security-Proof': 'test-proof' } })
+    )
+  )
+  expect(post.mock.calls[0][1]).toMatchObject({
+    scope: 'token.rotate',
+    context: { token_id: 7 },
+  })
+  await screen.findByText(
+    'API key rotated. Copy the new key and update your clients.'
+  )
+  await choose('Copy Key')
+  await waitFor(() =>
+    expect(copy).toHaveBeenLastCalledWith('sk-replacement-for-test')
+  )
 })

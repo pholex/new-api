@@ -79,3 +79,27 @@ func cacheSetTokenForTest(token Token) error {
 	_, err := cacheInitToken(token)
 	return err
 }
+
+func TestRotateTokenInvalidatesCachedCredential(t *testing.T) {
+	truncateTables(t)
+	redis := useUserCacheMiniRedis(t)
+	token := Token{UserId: 7, Key: "test-key-before-rotation", Status: common.TokenStatusEnabled, UnlimitedQuota: true, ExpiredTime: -1}
+	require.NoError(t, token.Insert())
+	require.NoError(t, cacheSetTokenForTest(token))
+	_, err := cacheGetTokenByKey(token.Key)
+	require.NoError(t, err)
+	require.NoError(t, RotateTokenKey(token.Id, token.UserId))
+	require.NoError(t, cacheSetTokenForTest(token))
+	_, err = ValidateUserToken(token.Key)
+	require.Error(t, err)
+	current, err := GetTokenById(token.Id)
+	require.NoError(t, err)
+	valid, err := ValidateUserToken(current.Key)
+	require.NoError(t, err)
+	require.Equal(t, token.Id, valid.Id)
+	redis.Close()
+	require.Error(t, RotateTokenKey(token.Id, token.UserId))
+	unchanged, err := GetTokenById(token.Id)
+	require.NoError(t, err)
+	assert.True(t, current.Key == unchanged.Key)
+}

@@ -724,3 +724,33 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 		})
 	}
 }
+
+func TestNewUserIPLogging(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	user := model.User{Username: "privacy-default", Role: common.RoleCommonUser, Status: common.UserStatusEnabled}
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return user.InsertWithTx(tx, 0) }))
+	settings, err := model.GetUserSetting(user.Id, false)
+	require.NoError(t, err)
+	require.True(t, settings.RecordIpLog)
+
+	for _, step := range []struct {
+		body string
+		want bool
+	}{
+		{`{"notify_type":"email"}`, true},
+		{`{"notify_type":"email","record_ip_log":false}`, false},
+		{`{"notify_type":"email"}`, false},
+		{`{"notify_type":"email","record_ip_log":true}`, true},
+	} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPut, "/api/user/setting", strings.NewReader(step.body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("id", user.Id)
+		UpdateUserSetting(c)
+		require.Contains(t, recorder.Body.String(), `"success":true`)
+		saved, err := model.GetUserSetting(user.Id, false)
+		require.NoError(t, err)
+		assert.Equal(t, step.want, saved.RecordIpLog, step.body)
+	}
+}

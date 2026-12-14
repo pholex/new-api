@@ -23,6 +23,11 @@ import { useAuthStore } from '@/stores/auth-store'
 import { STORAGE_KEYS } from '../../../constants'
 import type { Message } from '../../../types'
 import {
+  getInitialParameterEnabled,
+  getInitialPlaygroundConfig,
+} from '../../state/playground-state-utils'
+import { buildChatCompletionPayload } from '../../streaming/payload-builder'
+import {
   clearPlaygroundData,
   loadConfig,
   loadMessages,
@@ -48,6 +53,41 @@ beforeEach(() => {
 afterEach(() => {
   localStorage.clear()
   useAuthStore.getState().auth.reset()
+})
+
+test('new sessions omit optional parameters even with a seed value', () => {
+  const config = { ...getInitialPlaygroundConfig(), seed: 42 }
+  expect(
+    buildChatCompletionPayload([], config, getInitialParameterEnabled())
+  ).toEqual({
+    messages: [],
+    model: config.model,
+    group: config.group,
+    stream: config.stream,
+  })
+})
+
+test('upgrading ignores old toggles but keeps history, values and subsequent opt-ins', () => {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'A', role: 1 })
+  saveConfig({ model: 'gpt-6-luna', temperature: 0.3 })
+  saveMessages(messages)
+  localStorage.setItem(
+    'playground_parameter_enabled:1',
+    JSON.stringify({ version: 1, data: { temperature: true } })
+  )
+
+  const config = getInitialPlaygroundConfig()
+  expect(config.model).toBe('gpt-6-luna')
+  expect(loadMessages()).toEqual(messages)
+  expect(
+    buildChatCompletionPayload([], config, getInitialParameterEnabled())
+  ).not.toHaveProperty('temperature')
+
+  saveParameterEnabled({ temperature: true })
+  expect(
+    buildChatCompletionPayload([], config, getInitialParameterEnabled())
+      .temperature
+  ).toBe(0.3)
 })
 
 test('switching accounts isolates config, messages and parameter toggles and preserves returning account data', () => {

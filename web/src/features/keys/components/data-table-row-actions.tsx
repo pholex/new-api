@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { Row } from '@tanstack/react-table'
 import {
+  RefreshCw,
   Trash2,
   Edit,
   Power,
@@ -288,6 +289,17 @@ export function DataTableRowActions<TData>({
           </DropdownMenuSub>
         )}
         <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={() => {
+            setCurrentRow(apiKey)
+            setOpen('rotate')
+          }}
+        >
+          {t('Rotate API key')}
+          <DropdownMenuShortcut>
+            <RefreshCw size={16} />
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => {
             setCurrentRow(apiKey)

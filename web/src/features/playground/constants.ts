@@ -56,12 +56,13 @@ export const DEFAULT_CONFIG: PlaygroundConfig = {
   stream: true,
 }
 
+// Let each model use its own defaults until the user enables a parameter.
 export const DEFAULT_PARAMETER_ENABLED: ParameterEnabled = {
-  temperature: true,
-  top_p: true,
+  temperature: false,
+  top_p: false,
   max_tokens: false,
-  frequency_penalty: true,
-  presence_penalty: true,
+  frequency_penalty: false,
+  presence_penalty: false,
   seed: false,
 }
 
@@ -69,7 +70,7 @@ export const DEFAULT_PARAMETER_ENABLED: ParameterEnabled = {
 export const STORAGE_KEYS = {
   CONFIG: 'playground_config',
   MESSAGES: 'playground_messages',
-  PARAMETER_ENABLED: 'playground_parameter_enabled',
+  PARAMETER_ENABLED: 'playground_parameter_enabled_v2',
 } as const
 
 // Error messages
