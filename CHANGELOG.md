@@ -1,5 +1,11 @@
 # TokenWeave changes for new-api
 
+## 20261215.1 · 2026-12-15
+
+- Limit public password registration across replicas using Redis rolling windows. Each IP gets 3 attempts per 10 minutes and 5 per day. Each IPv4 /24 or IPv6 /64 gets 10 per day. A verified-email flow allows 3 attempts per normalized address per hour. The site allows 10 attempts per minute.
+- Reserve up to 2 created accounts per IP and per browser cookie and 20 site-wide per rolling day. Failed inserts release reservations. Registration consumes the verification code once and uses a generic account creation error.
+- REGISTRATION_RATE_LIMIT_ENABLED defaults to the Redis activation state. When enabled, Redis failures stop registration. Replicas must share Redis and the same CRYPTO_SECRET (or SESSION_SECRET fallback) and configure TRUSTED_PROXIES for their ingress. A cleared browser cookie loses its association. The limits do not apply to administrator or OAuth creation.
+
 ## 20261214.6 · 2026-12-14
 
 - Apply the configured model order to Playground and API key model selectors after filtering by group and visibility.

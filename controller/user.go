@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -224,6 +225,15 @@ func Register(c *gin.Context) {
 		common.ApiErrorT(c, "Password registration has been disabled by administrator, please use third-party account verification")
 		return
 	}
+	limitRegistration := common.GetEnvOrDefaultBool("REGISTRATION_RATE_LIMIT_ENABLED", common.RedisEnabled)
+	var registrationIP string
+	if limitRegistration {
+		var ok bool
+		registrationIP, ok = limitRegistrationAttempt(c)
+		if !ok {
+			return
+		}
+	}
 	var user model.User
 	err := common.DecodeJson(c.Request.Body, &user)
 	if err != nil {
@@ -240,7 +250,15 @@ func Register(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
 		return
 	}
-	if common.EmailVerificationEnabled {
+	verifyEmail := common.EmailVerificationEnabled
+	verifiedEmail := ""
+	if verifyEmail && limitRegistration && user.Email != "" {
+		emailKey := common.GenerateHMAC("registration:email:" + user.Email)
+		if _, ok := takeRegistrationLimits(c, registrationLimit{"email:" + emailKey, 3, time.Hour}); !ok {
+			return
+		}
+	}
+	if verifyEmail {
 		if user.Email == "" || user.VerificationCode == "" {
 			common.ApiErrorT(c, "Email verification is enabled, please enter email address and verification code")
 			return
@@ -251,25 +269,22 @@ func Register(c *gin.Context) {
 		}
 		if err := model.EnsureEmailAvailable(user.Email, 0); err != nil {
 			if errors.Is(err, model.ErrEmailAlreadyTaken) {
-				common.ApiErrorT(c, "Email address is already in use")
+				common.ApiErrorT(c, "User registration failed or user ID retrieval failed")
 				return
 			}
 			common.ApiErrorT(c, "Database error, please contact the administrator")
 			return
 		}
+		verifiedEmail = user.Email
 	}
-	emailForExistCheck := ""
-	if common.EmailVerificationEnabled {
-		emailForExistCheck = user.Email
-	}
-	exist, err := model.CheckUserExistOrDeleted(user.Username, emailForExistCheck)
+	exist, err := model.CheckUserExistOrDeleted(user.Username, verifiedEmail)
 	if err != nil {
 		common.ApiErrorT(c, "Database error, please contact the administrator")
 		common.SysLog(common.LogText("CheckUserExistOrDeleted error: %v", err))
 		return
 	}
 	if exist {
-		common.ApiErrorT(c, "Username already exists or has been deleted")
+		common.ApiErrorT(c, "User registration failed or user ID retrieval failed")
 		return
 	}
 	affCode := user.AffCode // this code is the inviter's code, not the user's own code
@@ -277,19 +292,31 @@ func Register(c *gin.Context) {
 	cleanUser := model.User{
 		Username:    user.Username,
 		Password:    user.Password,
+		Email:       verifiedEmail,
 		DisplayName: user.Username,
 		InviterId:   inviterId,
 		Role:        common.RoleCommonUser, // 明确设置角色为普通用户
 	}
-	if common.EmailVerificationEnabled {
-		cleanUser.Email = user.Email
-	}
-	if err := cleanUser.Insert(inviterId); err != nil {
-		if errors.Is(err, model.ErrEmailAlreadyTaken) {
-			common.ApiErrorT(c, "Email address is already in use")
+	var reservation *registrationReservation
+	if limitRegistration {
+		var ok bool
+		reservation, ok = reserveRegistration(c, registrationIP)
+		if !ok {
 			return
 		}
-		common.ApiError(c, err)
+	}
+	if cleanUser.Email != "" && !common.ConsumeCodeWithKey(cleanUser.Email, user.VerificationCode, common.EmailVerificationPurpose) {
+		if reservation != nil {
+			reservation.release()
+		}
+		common.ApiErrorT(c, "Verification code is incorrect or has expired")
+		return
+	}
+	if err := cleanUser.Insert(inviterId); err != nil {
+		if reservation != nil {
+			reservation.release()
+		}
+		common.ApiErrorT(c, "User registration failed or user ID retrieval failed")
 		return
 	}
 
