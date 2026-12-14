@@ -1,5 +1,9 @@
 # TokenWeave changes for new-api
 
+## 20261214.3 · 2026-12-14
+
+- Exclude GitHub event data from Docker builds and disable build record uploads. Keep the image digest in the workflow summary.
+
 ## 20261214.2 · 2026-12-14
 
 - Apply the model square's recommended order to visible models in `/v1/models`. Unranked models follow in name order.
