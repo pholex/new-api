@@ -337,3 +337,55 @@ it('shows loading placeholders without displaying stale log fields', () => {
     screen.queryByRole('button', { name: /^Model:/ })
   ).not.toBeInTheDocument()
 })
+
+it.each(['192.0.2.8', '2001:db8:1234:5678:90ab:cdef:1234:5678'])(
+  'copies the complete IP from the common log and its details for %s',
+  async (ip) => {
+    const user = userEvent.setup()
+    renderLogs({ admin: false, logs: [{ ...log, ip }] })
+    const copy = screen.getByRole('button', { name: 'Copy IP Address' })
+    await user.click(copy)
+    expect(await navigator.clipboard.readText()).toBe(ip)
+    expect(copy).toHaveAccessibleName('Copied')
+    await user.click(screen.getByTitle('Click to view full details'))
+    const dialog = within(await screen.findByRole('dialog'))
+    await navigator.clipboard.writeText('')
+    const detailCopy = dialog.getByRole('button', { name: 'Copy IP Address' })
+    detailCopy.focus()
+    await user.keyboard('{Enter}')
+    expect(await navigator.clipboard.readText()).toBe(ip)
+  }
+)
+
+it('removes the IP and copy action when sensitive data is hidden', async () => {
+  const user = userEvent.setup()
+  renderLogs({ logs: [{ ...log, ip: '192.0.2.8' }] })
+  expect(screen.getByText('192.0.2.8')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Hide sensitive data' }))
+  expect(screen.queryByText('192.0.2.8')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Copy IP Address' })
+  ).not.toBeInTheDocument()
+})
+
+it('omits the IP when its column is hidden', () => {
+  renderLogs({ visibility: { ip: false }, logs: [{ ...log, ip: '192.0.2.8' }] })
+  expect(screen.queryByText('192.0.2.8')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Copy IP Address' })
+  ).not.toBeInTheDocument()
+})
+
+it.each([
+  { type: 2, admin: false, ip: '' },
+  { type: 1, admin: false, ip: '192.0.2.8' },
+])(
+  'omits the IP action for an empty or restricted address (type $type)',
+  ({ type, admin, ip }) => {
+    renderLogs({ admin, logs: [{ ...log, type, ip }] })
+    expect(screen.queryByText('192.0.2.8')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Copy IP Address' })
+    ).not.toBeInTheDocument()
+  }
+)

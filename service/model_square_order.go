@@ -63,10 +63,7 @@ func BuildModelSquareOrder(pricing []model.Pricing) ModelSquareOrder {
 		listed[item.ModelName] = struct{}{}
 	}
 	setting := operation_setting.GetModelSquareSetting()
-	totals, err := GetModelUsageTotals(setting.SortDays)
-	if err != nil {
-		common.SysError(common.LogText("failed to load model usage for the model square: %s", err.Error()))
-	}
+	totals := modelSquareUsageTotals(setting.SortDays)
 	order := ModelSquareOrder{
 		Requests: modelNamesByUsage(totals, operation_setting.ModelSquareMetricRequests, listed),
 		Tokens:   modelNamesByUsage(totals, operation_setting.ModelSquareMetricTokens, listed),
@@ -75,26 +72,61 @@ func BuildModelSquareOrder(pricing []model.Pricing) ModelSquareOrder {
 	if setting.SortMetric == operation_setting.ModelSquareMetricRequests {
 		byMetric = order.Requests
 	}
-	if setting.SortMode == operation_setting.ModelSquareSortUsage {
-		order.Recommended = byMetric
-		return order
-	}
+	order.Recommended = recommendedModelNames(listed, setting, byMetric)
+	return order
+}
 
-	order.Recommended = make([]string, 0, len(setting.SortModels))
+func modelSquareUsageTotals(days int) []model.ModelUsageTotal {
+	totals, err := GetModelUsageTotals(days)
+	if err != nil {
+		common.SysError(common.LogText("failed to load model usage for the model square: %s", err.Error()))
+	}
+	return totals
+}
+
+// SortVisibleModels ranks only names already admitted by the caller.
+func SortVisibleModels(names []string) {
+	if len(names) < 2 {
+		return
+	}
+	setting := operation_setting.GetModelSquareSetting()
+	listed := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		listed[name] = struct{}{}
+	}
+	var byMetric []string
+	if setting.SortMode == operation_setting.ModelSquareSortUsage || setting.SortMode == operation_setting.ModelSquareSortMixed {
+		byMetric = modelNamesByUsage(modelSquareUsageTotals(setting.SortDays), setting.SortMetric, listed)
+	}
+	recommended := recommendedModelNames(listed, setting, byMetric)
+	rank := make(map[string]int, len(recommended))
+	for i, name := range recommended {
+		rank[name] = len(recommended) - i
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(cmp.Compare(rank[b], rank[a]), strings.Compare(a, b))
+	})
+}
+
+func recommendedModelNames(listed map[string]struct{}, setting *operation_setting.ModelSquareSetting, byMetric []string) []string {
+	if setting.SortMode == operation_setting.ModelSquareSortUsage {
+		return byMetric
+	}
+	names := make([]string, 0, len(setting.SortModels))
 	for _, name := range setting.SortModels {
-		if _, ok := listed[name]; ok && !slices.Contains(order.Recommended, name) {
-			order.Recommended = append(order.Recommended, name)
+		if _, ok := listed[name]; ok {
+			names = append(names, name)
+			delete(listed, name)
 		}
 	}
 	if setting.SortMode == operation_setting.ModelSquareSortMixed {
-		pinned := len(order.Recommended)
 		for _, name := range byMetric {
-			if !slices.Contains(order.Recommended[:pinned], name) {
-				order.Recommended = append(order.Recommended, name)
+			if _, ok := listed[name]; ok {
+				names = append(names, name)
 			}
 		}
 	}
-	return order
+	return names
 }
 
 // modelNamesByUsage lists the listed models that have usage of the metric,

@@ -75,6 +75,7 @@ import {
 import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
+import { LogIp } from '../log-ip'
 import { ModelBadge } from '../model-badge'
 import { RequestPluginLogMarker } from '../request-plugin-record'
 import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
@@ -678,6 +679,20 @@ export function useCommonLogsColumns(
       size: 160,
     })
     columns.push(
+      {
+        accessorKey: 'ip',
+        header: t('IP Address'),
+        cell: ({ row }) => {
+          const log = row.original
+          const showIp =
+            isTimingLogType(log.type) ||
+            log.type === 7 ||
+            (isAdmin && log.type === 1)
+          if (!log.ip || !showIp) return null
+          return <LogIp ip={log.ip} />
+        },
+        size: 184,
+      },
       {
         accessorKey: 'model_name',
         header: t('Model'),

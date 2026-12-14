@@ -124,6 +124,7 @@ export function CommonLogMobileCard<TData>(props: {
       : undefined
   const metadata: FieldName[] = ['user', 'channel', 'token', 'group']
   const visibleMetadata = metadata.filter((id) => fields[id].visible)
+  const ipCell = props.cells.get('ip')
   const costCell = props.cells.get('quota')
   const contentCell = props.cells.get('content')
   const channelCell = props.cells.get('channel')
@@ -288,6 +289,7 @@ export function CommonLogMobileCard<TData>(props: {
             )}
         </div>
       )}
+      {ipCell && flexRender(ipCell.column.columnDef.cell, ipCell.getContext())}
       {showTokens && (
         <div className='text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 text-xs [overflow-wrap:anywhere]'>
           <span>

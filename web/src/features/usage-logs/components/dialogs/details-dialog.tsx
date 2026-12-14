@@ -44,13 +44,13 @@ import {
   Headphones,
   Monitor,
   Cloud,
-  Globe,
   ShieldCheck,
   UserCog,
   Info,
   LogIn,
   Workflow,
 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
@@ -97,6 +97,7 @@ import {
   isTimingLogType,
 } from '../../lib/utils'
 import { USAGE_BILLING_PATH, type LogOtherData } from '../../types'
+import { LogIp } from '../log-ip'
 import { ResponseModelDetails } from '../model-badge'
 import { PluginAuthorLink } from '../plugin-author-link'
 import {
@@ -654,13 +655,13 @@ export function DetailsDialog(props: DetailsDialogProps) {
         },
         props.log.ip && {
           label: t('IP Address'),
-          value: props.log.ip,
+          value: <LogIp ip={props.log.ip} />,
         },
         other?.user_agent && {
           label: t('User Agent'),
           value: String(other.user_agent),
         },
-      ].filter(Boolean) as Array<{ label: string; value: string }>)
+      ].filter(Boolean) as Array<{ label: string; value: ReactNode }>)
     : []
 
   const conversionChain =
@@ -769,12 +770,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
           {showAdminIp && (
             <DetailRow
               label={t('IP Address')}
-              value={
-                <span className='flex items-center gap-1'>
-                  <Globe className='size-3 text-amber-500' aria-hidden='true' />
-                  {props.log.ip}
-                </span>
-              }
+              value={<LogIp ip={props.log.ip} />}
               mono
             />
           )}

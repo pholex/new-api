@@ -102,6 +102,10 @@ func TestBuildModelSquareOrder(t *testing.T) {
 			modelUsageCache = map[int]modelUsageCacheItem{}
 
 			assert.Equal(t, tc.want, BuildModelSquareOrder(pricing))
+			names := []string{"zeta", "delta", "Kappa", "gamma", "alpha", "beta"}
+			SortVisibleModels(names)
+			require.Equal(t, tc.want.Recommended, names[:len(tc.want.Recommended)])
+			assert.IsIncreasing(t, names[len(tc.want.Recommended):])
 		})
 	}
 

@@ -743,6 +743,20 @@ func TestModelDiscoveryVisibility(t *testing.T) {
 			defaults := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))
 			assert.NotContains(t, defaults, "gpt-image-test")
 			assert.Contains(t, defaults, "chat")
+			cfg.SortMode = operation_setting.ModelSquareSortManual
+			for _, order := range [][]string{{"chat-plus", "chat"}, {"chat", "chat-plus"}} {
+				cfg.SortModels = []string{"gpt-image-test", order[0], "unknown", order[0]}
+				rec := httptest.NewRecorder()
+				ctx, _ := gin.CreateTestContext(rec)
+				ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+				common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+				common.SetContextKey(ctx, constant.ContextKeyTokenModelLimitEnabled, true)
+				common.SetContextKey(ctx, constant.ContextKeyTokenModelLimit, map[string]bool{"chat": true, "chat-plus": true, "gpt-image-test": true})
+				ListModels(ctx, constant.ChannelTypeOpenAI)
+				payload := decodeListModelsPayload(t, rec)
+				require.Len(t, payload.Data, 2)
+				assert.Equal(t, order, []string{payload.Data[0].Id, payload.Data[1].Id})
+			}
 			const key = "model_square_setting.hidden_models"
 			require.NoError(t, model.UpdateOption(key, `["gpt-image-*","chat"]`))
 			for _, invalid := range []string{`null`, `["*"]`, `["bad*rule"]`, `[" "]`, `[1]`} {

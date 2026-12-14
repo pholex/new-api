@@ -1,5 +1,10 @@
 # TokenWeave changes for new-api
 
+## 20261214.2 · 2026-12-14
+
+- Apply the model square's recommended order to visible models in `/v1/models`. Unranked models follow in name order.
+- Show a configurable IP address column in common logs. Copy visible addresses from the table, mobile cards or log details.
+
 ## 20261214.1 · 2026-12-14
 
 - Build Linux ARM64 images for TokenWeave branches with version, branch and commit tags.
