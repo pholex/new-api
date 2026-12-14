@@ -33,6 +33,13 @@ export interface BoundChannel {
 /**
  * Model entity from API
  */
+export const openAIProtocolSchema = z.enum([
+  'auto',
+  'openai',
+  'openai-response',
+  'openai-response-convert',
+])
+
 export type ModelSquareState = 'visible' | 'unavailable' | 'hidden' | 'partial'
 
 export interface Model {
@@ -45,6 +52,7 @@ export interface Model {
   icon?: string
   tags?: string
   vendor_id?: number
+  openai_protocol?: z.infer<typeof openAIProtocolSchema>
   endpoints?: string
   supported_endpoints?: string[]
   status: number
@@ -287,6 +295,7 @@ export const modelFormSchema = z.object({
   icon: z.string().default(''),
   tags: z.array(z.string()).default([]),
   vendor_id: z.number().optional(),
+  openai_protocol: openAIProtocolSchema.default('auto'),
   endpoints: z.string().default(''),
   name_rule: z.number().min(0).max(3).default(0),
   status: z.boolean().default(true),

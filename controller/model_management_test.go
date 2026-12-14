@@ -18,11 +18,14 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/relay"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
@@ -34,6 +37,7 @@ import (
 func modelManagementDB(t *testing.T, kind, dsn string) *gorm.DB {
 	t.Helper()
 	database, isolatedDSN := newAuditTestDatabase(t, kind, dsn)
+	require.NoError(t, database.AutoMigrate(&model.Option{}, &model.SystemTask{}))
 	previousDB, previousLogDB := model.DB, model.LOG_DB
 	previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
 	previousMaster, previousSQLite := common.IsMasterNode, common.SQLitePath
@@ -1743,5 +1747,136 @@ func TestModelCurrencyPricing(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, changed.Entries[0].Effective[key], runtime)
 		})
+	}
+}
+
+func TestModelProtocolDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env)
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			const name = "protocol-example"
+			settings := model_setting.GetGlobalSettings()
+			old := settings.ChatCompletionsToResponsesPolicy
+			t.Cleanup(func() { settings.ChatCompletionsToResponsesPolicy = old })
+			settings.ChatCompletionsToResponsesPolicy = model_setting.ChatCompletionsToResponsesPolicy{Enabled: true, ChannelTypes: []int{constant.ChannelTypeOpenAI}, ModelPatterns: []string{"^protocol-example$"}}
+			require.NoError(t, db.AutoMigrate(&model.Model{}))
+			require.True(t, db.Migrator().HasColumn(&model.Model{}, "openai_protocol"))
+			// Recreate the prior schema with a populated metadata record.
+			require.NoError(t, db.Migrator().DropColumn(&model.Model{}, "openai_protocol"))
+			require.False(t, db.Migrator().HasColumn(&model.Model{}, "openai_protocol"))
+			record := model.Model{ModelName: name, Description: "preserve", Status: 1, Endpoints: `{"anthropic":"/v1/messages"}`}
+			require.NoError(t, db.Omit("OpenAIProtocol").Create(&record).Error)
+			for range 2 {
+				require.NoError(t, db.AutoMigrate(&model.Model{}))
+			}
+			require.True(t, db.Migrator().HasIndex(&model.Model{}, "uk_model_name_delete_at"))
+			require.True(t, db.Migrator().HasIndex(&model.Model{}, "idx_models_deleted_at"))
+			var loaded model.Model
+			require.NoError(t, db.First(&loaded, record.Id).Error)
+			require.Nil(t, loaded.OpenAIProtocol)
+			assert.Equal(t, record.Description, loaded.Description)
+			assert.Equal(t, record.Endpoints, loaded.Endpoints)
+			duplicate, err := model.IsModelNameDuplicated(0, name)
+			require.NoError(t, err)
+			require.True(t, duplicate)
+			channel := model.Channel{Name: "test", Type: constant.ChannelTypeOpenAI, Status: 1, Key: "test", Models: name}
+			require.NoError(t, db.Create(&channel).Error)
+			require.NoError(t, db.Create(&model.Ability{ChannelId: channel.Id, Group: "default", Model: name, Enabled: true}).Error)
+			chat, resp, other := constant.EndpointTypeOpenAI, constant.EndpointTypeOpenAIResponse, constant.EndpointTypeAnthropic
+			for _, tc := range []struct {
+				policy   string
+				expected []constant.EndpointType
+				convert  bool
+			}{
+				{"openai-response-convert", []constant.EndpointType{resp, chat, other}, true},
+				{"", []constant.EndpointType{resp, chat, other}, true},
+				{"openai-response", []constant.EndpointType{resp, chat, other}, false},
+				{"openai", []constant.EndpointType{chat, resp, other}, false},
+				{"auto", []constant.EndpointType{chat, other}, true},
+				{"invalid", []constant.EndpointType{chat, other}, true},
+			} {
+				body := map[string]any{"id": record.Id, "model_name": name, "status": 1, "endpoints": record.Endpoints}
+				if tc.policy != "" {
+					body["openai_protocol"] = tc.policy
+				}
+				var result struct {
+					Success bool
+					Message string
+				}
+				modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/", body, &result)
+				require.Equal(t, tc.policy != "invalid", result.Success, result.Message)
+				assert.Equal(t, tc.expected, buildOpenAIModel(name, nil).SupportedEndpointTypes, tc.policy)
+				assert.Equal(t, tc.convert, service.ShouldConvertOpenAIChat(channel.Id, channel.Type, name), tc.policy)
+				assert.False(t, service.ShouldConvertOpenAIChat(channel.Id, constant.ChannelTypeXai, name))
+			}
+		})
+	}
+}
+
+func TestModelProtocolChatRelay(t *testing.T) {
+	db := modelManagementDB(t, "sqlite", "")
+	const name = "relay-example"
+	channel := model.Channel{Name: "test", Type: constant.ChannelTypeOpenAI, Status: 1, Key: "test", Models: name}
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, db.Create(&model.Ability{ChannelId: channel.Id, Group: "default", Model: name, Enabled: true}).Error)
+	service.InitHttpClient()
+	previous := common.LogConsumeEnabled
+	common.LogConsumeEnabled = false
+	t.Cleanup(func() { common.LogConsumeEnabled = previous })
+	captured := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case captured <- r.URL.Path:
+		default:
+			t.Error("unexpected extra upstream request")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/responses" {
+			var body struct {
+				Reasoning struct{ Effort string }
+				Tools     []struct{ Name string }
+			}
+			assert.NoError(t, common.DecodeJson(r.Body, &body))
+			assert.Equal(t, "high", body.Reasoning.Effort)
+			if assert.Len(t, body.Tools, 1) {
+				assert.Equal(t, "lookup", body.Tools[0].Name)
+			}
+			_, _ = w.Write([]byte(`{"id":"resp_1","object":"response","status":"completed","model":"relay-example","output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{}","status":"completed"}],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"chatcmpl_1","object":"chat.completion","model":"relay-example","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`))
+	}))
+	defer upstream.Close()
+	policy := model.ProtocolConvertChat
+	record := model.Model{ModelName: name, Status: 1, OpenAIProtocol: &policy}
+	require.NoError(t, record.Insert())
+	for _, path := range []string{"/v1/responses", "/v1/chat/completions"} {
+		if path == "/v1/chat/completions" {
+			policy = model.ProtocolResponses
+			require.NoError(t, record.Update())
+		}
+		model.RefreshPricing()
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		c.Request.Header.Set("Content-Type", "application/json")
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, name)
+		common.SetContextKey(c, constant.ContextKeyChannelType, channel.Type)
+		common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, upstream.URL)
+		common.SetContextKey(c, constant.ContextKeyChannelKey, "test")
+		var request dto.GeneralOpenAIRequest
+		require.NoError(t, common.UnmarshalJsonStr(`{"model":"relay-example","reasoning_effort":"high","messages":[{"role":"user","content":"lookup"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{}}}}]}`, &request))
+		info := relaycommon.GenRelayInfoOpenAI(c, &request)
+		require.Nil(t, relay.TextHelper(c, info))
+		require.Len(t, captured, 1)
+		assert.Equal(t, path, <-captured)
+		assert.Contains(t, recorder.Body.String(), "chat.completion")
+		if path == "/v1/responses" {
+			assert.Contains(t, recorder.Body.String(), "tool_calls")
+			assert.Contains(t, recorder.Body.String(), "lookup")
+		}
 	}
 }

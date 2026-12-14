@@ -514,6 +514,17 @@ describe('metadata editing', () => {
       screen.queryByRole('combobox', { name: 'Icon' })
     ).not.toBeInTheDocument()
     expect(screen.getByText('Gemini.Color')).toBeVisible()
+    const protocol = screen.getByRole('combobox', {
+      name: 'Preferred OpenAI protocol',
+    })
+    expect(protocol).toHaveValue('Auto')
+    const toggle = { name: 'Convert Chat Completions to Responses' }
+    expect(screen.queryByRole('switch', toggle)).not.toBeInTheDocument()
+    await user.click(protocol)
+    await user.click(screen.getByRole('option', { name: 'OpenAI Responses' }))
+    expect(screen.getByRole('switch', toggle)).not.toBeChecked()
+    await user.click(screen.getByRole('switch', toggle))
+    expect(screen.getByRole('switch', toggle)).toBeChecked()
     const vendorInput = screen.getByRole('combobox', { name: 'Vendor' })
     await user.click(vendorInput)
     await user.type(vendorInput, 'Another')
@@ -531,6 +542,7 @@ describe('metadata editing', () => {
     expect(put.mock.calls.every(([url]) => url === '/api/models/')).toBe(true)
     expect(put.mock.calls[0][1]).toMatchObject({
       description: 'Updated metadata',
+      openai_protocol: 'openai-response-convert',
       icon: '',
       model_name: 'example-model',
       vendor_id: 4,

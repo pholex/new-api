@@ -500,6 +500,81 @@ export function ModelMutateDrawer(props: {
 
                       <FormField
                         control={form.control}
+                        name='openai_protocol'
+                        render={({ field }) => {
+                          const convert =
+                            field.value === 'openai-response-convert'
+                          const preferred = convert
+                            ? 'openai-response'
+                            : field.value
+                          return (
+                            <FormItem>
+                              <FormLabel>
+                                {t('Preferred OpenAI protocol')}
+                              </FormLabel>
+                              <FormControl>
+                                <Combobox
+                                  options={[
+                                    { value: 'auto', label: t('Auto') },
+                                    {
+                                      value: 'openai-response',
+                                      label: 'OpenAI Responses',
+                                    },
+                                    {
+                                      value: 'openai',
+                                      label: 'OpenAI Chat Completions',
+                                    },
+                                  ]}
+                                  value={preferred}
+                                  onValueChange={(value) => {
+                                    if (value !== preferred) {
+                                      field.onChange(value || 'auto')
+                                    }
+                                  }}
+                                  className='w-full'
+                                />
+                              </FormControl>
+                              <FormDescription>
+                                {t(
+                                  'Auto follows global settings. A preference lists both protocols for OpenAI text models and overrides global Chat conversion.'
+                                )}
+                              </FormDescription>
+                              {preferred === 'openai-response' && (
+                                <div
+                                  className={sideDrawerSwitchItemClassName()}
+                                >
+                                  <div className='flex flex-col gap-0.5'>
+                                    <Label htmlFor='convert-openai-chat'>
+                                      {t(
+                                        'Convert Chat Completions to Responses'
+                                      )}
+                                    </Label>
+                                    <FormDescription>
+                                      {t(
+                                        'Experimental. Request body passthrough skips conversion.'
+                                      )}
+                                    </FormDescription>
+                                  </div>
+                                  <Switch
+                                    id='convert-openai-chat'
+                                    checked={convert}
+                                    onCheckedChange={(enabled) =>
+                                      field.onChange(
+                                        enabled
+                                          ? 'openai-response-convert'
+                                          : 'openai-response'
+                                      )
+                                    }
+                                  />
+                                </div>
+                              )}
+                              <FormMessage />
+                            </FormItem>
+                          )
+                        }}
+                      />
+                      <FormField
+                        control={form.control}
                         name='endpoints'
                         render={({ field }) => (
                           <FormItem>

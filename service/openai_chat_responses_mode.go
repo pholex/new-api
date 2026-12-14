@@ -4,6 +4,8 @@ import (
 	"sync"
 
 	"github.com/MoeForge/moego/regexp"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 )
 
@@ -51,4 +53,18 @@ func ShouldChatCompletionsUseResponsesGlobal(channelID int, channelType int, mod
 		channelType,
 		model,
 	)
+}
+
+// ShouldConvertOpenAIChat applies only to incoming Chat Completions.
+// Other formats retain their existing global compatibility rules.
+func ShouldConvertOpenAIChat(channelID, channelType int, name string) bool {
+	if channelType == constant.ChannelTypeOpenAI {
+		switch model.GetOpenAIProtocol(name) {
+		case model.ProtocolConvertChat:
+			return true
+		case model.ProtocolChat, model.ProtocolResponses:
+			return false
+		}
+	}
+	return ShouldChatCompletionsUseResponsesGlobal(channelID, channelType, name)
 }

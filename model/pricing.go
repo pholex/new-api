@@ -79,6 +79,7 @@ var (
 var (
 	modelSupportEndpointTypes = make(map[string][]constant.EndpointType)
 	modelSupportEndpointsLock = sync.RWMutex{}
+	modelProtocols            map[string]OpenAIProtocol
 )
 
 func GetPricing() []Pricing {
@@ -111,6 +112,15 @@ func GetVendors() []PricingVendor {
 		GetPricing()
 	}
 	return vendorsList
+}
+
+func GetOpenAIProtocol(name string) OpenAIProtocol {
+	modelSupportEndpointsLock.RLock()
+	defer modelSupportEndpointsLock.RUnlock()
+	if policy, ok := modelProtocols[name]; ok {
+		return policy
+	}
+	return ProtocolAuto
 }
 
 func GetModelSupportEndpointTypes(model string) []constant.EndpointType {
@@ -278,10 +288,16 @@ func updatePricing() {
 
 	//这里使用切片而不是Set，因为一个模型可能支持多个端点类型，并且第一个端点是优先使用端点
 	modelSupportEndpointsStr := make(map[string][]string)
+	modelProtocols = make(map[string]OpenAIProtocol)
 	advancedCustomConfigs := loadPricingAdvancedCustomConfigs(enableAbilities)
 
 	// 先根据已有能力填充原生端点
 	for _, ability := range enableAbilities {
+		meta := metaMap[ability.Model]
+		if ability.ChannelType == constant.ChannelTypeOpenAI && meta != nil &&
+			meta.OpenAIProtocol != nil && !common.IsImageGenerationModel(ability.Model) {
+			modelProtocols[ability.Model] = *meta.OpenAIProtocol
+		}
 		endpoints := modelSupportEndpointsStr[ability.Model]
 		channelTypes := getPricingEndpointTypesForAbility(ability, advancedCustomConfigs)
 		for _, channelType := range channelTypes {
@@ -314,10 +330,23 @@ func updatePricing() {
 
 	modelSupportEndpointTypes = make(map[string][]constant.EndpointType)
 	for model, endpoints := range modelSupportEndpointsStr {
-		supportedEndpoints := make([]constant.EndpointType, 0)
+		// Keep inferred capabilities. Responses-only models need conversion to advertise Chat.
+		supportedEndpoints := make([]constant.EndpointType, 0, len(endpoints))
+		switch modelProtocols[model] {
+		case ProtocolConvertChat:
+			supportedEndpoints = append(supportedEndpoints, constant.EndpointTypeOpenAIResponse, constant.EndpointTypeOpenAI)
+		case ProtocolResponses:
+			supportedEndpoints = append(supportedEndpoints, constant.EndpointTypeOpenAIResponse)
+		case ProtocolChat:
+			if !common.IsOpenAIResponseOnlyModel(model) {
+				supportedEndpoints = append(supportedEndpoints, constant.EndpointTypeOpenAI, constant.EndpointTypeOpenAIResponse)
+			}
+		}
 		for _, endpointStr := range endpoints {
 			endpointType := constant.EndpointType(endpointStr)
-			supportedEndpoints = append(supportedEndpoints, endpointType)
+			if !slices.Contains(supportedEndpoints, endpointType) {
+				supportedEndpoints = append(supportedEndpoints, endpointType)
+			}
 		}
 		modelSupportEndpointTypes[model] = supportedEndpoints
 	}

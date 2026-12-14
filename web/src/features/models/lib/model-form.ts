@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { z } from 'zod'
 
-import type { Model } from '../types'
+import { openAIProtocolSchema, type Model } from '../types'
 import { parseModelTags as parseTagsFromUtils } from './model-utils'
 
 // ============================================================================
@@ -35,6 +35,7 @@ export const modelFormSchema = z.object({
   icon: z.string().default(''),
   tags: z.array(z.string()).default([]),
   vendor_id: z.number(),
+  openai_protocol: openAIProtocolSchema.default('auto'),
   endpoints: z.string().default(''),
   name_rule: z.number().min(0).max(3).default(0),
   status: z.boolean().default(true),
@@ -51,6 +52,7 @@ export const MODEL_FORM_DEFAULT_VALUES: ModelFormValues = {
   icon: '',
   tags: [],
   vendor_id: 0,
+  openai_protocol: 'auto',
   endpoints: '',
   name_rule: 0,
   status: true,
@@ -91,6 +93,7 @@ export function transformModelToFormDefaults(model: Model): ModelFormValues {
     icon: model.icon || '',
     tags: parseTagsFromUtils(model.tags),
     vendor_id: model.vendor_id ?? 0,
+    openai_protocol: model.openai_protocol ?? 'auto',
     endpoints: model.endpoints || '',
     name_rule: model.name_rule || 0,
     status: model.status === 1,
@@ -113,6 +116,7 @@ export function transformFormDataToModelPayload(
     icon: formData.icon || '',
     tags: formatTagsArray(formData.tags),
     vendor_id: formData.vendor_id,
+    openai_protocol: formData.openai_protocol,
     endpoints: formData.endpoints || '',
     name_rule: formData.name_rule,
     status: formData.status ? 1 : 0,

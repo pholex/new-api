@@ -32,20 +32,44 @@ type BoundChannel struct {
 	Type int    `json:"type"`
 }
 
+// OpenAIProtocol controls endpoint ordering and Chat routing on OpenAI channels.
+// A missing value preserves the policy on updates from older clients.
+type OpenAIProtocol string
+
+const (
+	ProtocolAuto        OpenAIProtocol = "auto"
+	ProtocolChat        OpenAIProtocol = "openai"
+	ProtocolResponses   OpenAIProtocol = "openai-response"
+	ProtocolConvertChat OpenAIProtocol = "openai-response-convert"
+)
+
+func (mi *Model) validateProtocol() error {
+	if mi.OpenAIProtocol == nil {
+		return nil
+	}
+	switch *mi.OpenAIProtocol {
+	case ProtocolAuto, ProtocolChat, ProtocolResponses, ProtocolConvertChat:
+		return nil
+	default:
+		return errors.New("Invalid OpenAI protocol")
+	}
+}
+
 type Model struct {
-	Id                 int            `json:"id"`
-	ModelName          string         `json:"model_name" gorm:"size:128;not null;uniqueIndex:uk_model_name_delete_at,priority:1"`
-	Description        string         `json:"description,omitempty" gorm:"type:text"`
-	Icon               string         `json:"icon,omitempty" gorm:"type:varchar(128)"`
-	Tags               string         `json:"tags,omitempty" gorm:"type:varchar(255)"`
-	VendorID           int            `json:"vendor_id,omitempty" gorm:"index"`
-	Endpoints          string         `json:"endpoints,omitempty" gorm:"type:text"`
-	SupportedEndpoints []string       `json:"supported_endpoints,omitempty" gorm:"-"`
-	Status             int            `json:"status" gorm:"default:1"`
-	SyncOfficial       int            `json:"sync_official" gorm:"default:1"`
-	CreatedTime        int64          `json:"created_time" gorm:"bigint"`
-	UpdatedTime        int64          `json:"updated_time" gorm:"bigint"`
-	DeletedAt          gorm.DeletedAt `json:"-" gorm:"index;uniqueIndex:uk_model_name_delete_at,priority:2"`
+	Id                 int             `json:"id"`
+	ModelName          string          `json:"model_name" gorm:"size:128;not null;uniqueIndex:uk_model_name_delete_at,priority:1"`
+	Description        string          `json:"description,omitempty" gorm:"type:text"`
+	Icon               string          `json:"icon,omitempty" gorm:"type:varchar(128)"`
+	Tags               string          `json:"tags,omitempty" gorm:"type:varchar(255)"`
+	VendorID           int             `json:"vendor_id,omitempty" gorm:"index"`
+	OpenAIProtocol     *OpenAIProtocol `json:"openai_protocol,omitempty" gorm:"column:openai_protocol;size:32"`
+	Endpoints          string          `json:"endpoints,omitempty" gorm:"type:text"`
+	SupportedEndpoints []string        `json:"supported_endpoints,omitempty" gorm:"-"`
+	Status             int             `json:"status" gorm:"default:1"`
+	SyncOfficial       int             `json:"sync_official" gorm:"default:1"`
+	CreatedTime        int64           `json:"created_time" gorm:"bigint"`
+	UpdatedTime        int64           `json:"updated_time" gorm:"bigint"`
+	DeletedAt          gorm.DeletedAt  `json:"-" gorm:"index;uniqueIndex:uk_model_name_delete_at,priority:2"`
 
 	BoundChannels []BoundChannel `json:"bound_channels,omitempty" gorm:"-"`
 	EnableGroups  []string       `json:"enable_groups,omitempty" gorm:"-"`
@@ -234,6 +258,9 @@ func SearchModelsWithChannels(keyword, vendor, status, syncOfficial string, offs
 }
 
 func (mi *Model) Insert() error {
+	if err := mi.validateProtocol(); err != nil {
+		return err
+	}
 	return metadataTransaction(func(tx *gorm.DB) error {
 		if err := validateModelVendor(tx, mi.VendorID); err != nil {
 			return err
@@ -259,13 +286,19 @@ func IsModelNameDuplicated(id int, name string) (bool, error) {
 }
 
 func (mi *Model) Update() error {
+	if err := mi.validateProtocol(); err != nil {
+		return err
+	}
 	return metadataTransaction(func(tx *gorm.DB) error {
 		if err := validateModelVendor(tx, mi.VendorID); err != nil {
 			return err
 		}
 		mi.UpdatedTime = common.GetTimestamp()
-		return tx.Model(&Model{}).Where("id = ?", mi.Id).
-			Select("model_name", "description", "icon", "tags", "vendor_id", "endpoints", "status", "sync_official", "name_rule", "updated_time").Updates(mi).Error
+		fields := []string{"model_name", "description", "icon", "tags", "vendor_id", "endpoints", "status", "sync_official", "name_rule", "updated_time"}
+		if mi.OpenAIProtocol != nil {
+			fields = append(fields, "openai_protocol")
+		}
+		return tx.Model(&Model{}).Where("id = ?", mi.Id).Select(fields).Updates(mi).Error
 	})
 }
 
