@@ -1,3 +1,4 @@
+import { api } from '@/lib/api'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -16,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import type {
   FlowQuotaDataItem,
@@ -31,6 +32,36 @@ import type {
 // ----------------------------------------------------------------------------
 // Quota & Usage Data
 // ----------------------------------------------------------------------------
+
+export interface IPBucket {
+  ip: string
+  username: string
+  user_id: number
+  token_name: string
+  model_name: string
+  created_at: number
+  first_seen: number
+  last_seen: number
+  quota: number
+  count: number
+  errors: number
+  token_used: number
+}
+
+export async function getIPSources(params: {
+  start_timestamp: number
+  end_timestamp: number
+  username?: string
+  ip?: string
+  lang?: string
+}) {
+  const response = await api.get<{
+    success: boolean
+    message: string
+    data: { rows: IPBucket[]; locations: Record<string, string> }
+  }>('/api/data/ip-sources', { params })
+  return requireServerSuccess(response.data).data
+}
 
 // Get user quota data within a time range
 // Admin users get all users' data by default.

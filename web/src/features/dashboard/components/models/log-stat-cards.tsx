@@ -21,7 +21,7 @@ import { useTranslation } from 'react-i18next'
 
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { getUserQuotaDates } from '@/features/dashboard/api'
+import { getIPSources, getUserQuotaDates } from '@/features/dashboard/api'
 import { useModelStatCardsConfig } from '@/features/dashboard/hooks/use-dashboard-config'
 import {
   buildQueryParams,
@@ -34,6 +34,7 @@ import type {
 } from '@/features/dashboard/types'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatCompactNumber, formatNumber, formatQuota } from '@/lib/format'
+import { handleServerError } from '@/lib/handle-server-error'
 import { computeTimeRange } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -89,15 +90,23 @@ export function LogStatCards(props: LogStatCardsProps) {
     const timeDiff = (timeRange.end_timestamp - timeRange.start_timestamp) / 60
     setTimeRangeMinutes(timeDiff)
 
-    void getUserQuotaDates(buildQueryParams(timeRange, filters), isAdmin)
+    const params = buildQueryParams(timeRange, filters)
+    const request =
+      isAdmin && filters?.ip
+        ? getIPSources({ ...params, ip: filters.ip }).then((result) => ({
+            data: result.rows.filter((row) => row.count > 0),
+          }))
+        : getUserQuotaDates(params, isAdmin)
+    void request
       .then((res) => {
         if (abortController.signal.aborted) return
         const data = res?.data || []
         setStats(calculateDashboardStats(data))
         onDataUpdate?.(data, false)
       })
-      .catch(() => {
+      .catch((reason) => {
         if (abortController.signal.aborted) return
+        if (filters?.ip) handleServerError(reason)
         setStats(null)
         setError(true)
         onDataUpdate?.([], false)
@@ -122,6 +131,7 @@ export function LogStatCards(props: LogStatCardsProps) {
   }
 
   const items = statCardsConfig.map((config) => {
+    const unavailable = !!filters?.ip && config.key.startsWith('cache')
     const rawValue = config.getValue(adaptedStats, timeRangeMinutes)
     const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
     const formatted =
@@ -135,8 +145,8 @@ export function LogStatCards(props: LogStatCardsProps) {
     return {
       key: config.key,
       title: config.title,
-      value: formatted.displayValue,
-      fullValue: formatted.fullValue,
+      value: unavailable ? '—' : formatted.displayValue,
+      fullValue: unavailable ? '—' : formatted.fullValue,
       desc: config.description,
       icon: config.icon,
       iconTone: config.iconTone,

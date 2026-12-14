@@ -11,6 +11,7 @@ const LogMaxRangeDaysOptionKey = "log_setting.max_range_days"
 
 // LogSetting limits how far regular users can reach into usage logs.
 type LogSetting struct {
+	ForceIPLogging bool `json:"force_ip_logging"`
 	// UserExportEnabled lets regular users export their own usage logs.
 	// Administrators can always export.
 	UserExportEnabled bool `json:"user_export_enabled"`
@@ -20,6 +21,7 @@ type LogSetting struct {
 }
 
 var logSetting = LogSetting{
+	ForceIPLogging:    true,
 	UserExportEnabled: true,
 	MaxRangeDays:      365,
 }

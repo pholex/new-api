@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/go-redis/redis/v8"
 
@@ -732,6 +733,17 @@ func TestNewUserIPLogging(t *testing.T) {
 	settings, err := model.GetUserSetting(user.Id, false)
 	require.NoError(t, err)
 	require.True(t, settings.RecordIpLog)
+	policy := operation_setting.GetLogSetting()
+	original := policy.ForceIPLogging
+	t.Cleanup(func() { policy.ForceIPLogging = original })
+	policy.ForceIPLogging = true
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Set("id", user.Id)
+	c.Request = httptest.NewRequest(http.MethodPut, "/api/user/setting", strings.NewReader(`{"notify_type":"email","record_ip_log":false}`))
+	UpdateUserSetting(c)
+	require.Contains(t, rec.Body.String(), `"success":false`)
+	policy.ForceIPLogging = false
 
 	for _, step := range []struct {
 		body string
@@ -752,5 +764,103 @@ func TestNewUserIPLogging(t *testing.T) {
 		saved, err := model.GetUserSetting(user.Id, false)
 		require.NoError(t, err)
 		assert.Equal(t, step.want, saved.RecordIpLog, step.body)
+		if !step.want && strings.Contains(step.body, "false") {
+			policy.ForceIPLogging = true
+			oldExport, oldLog := common.DataExportEnabled, common.LogConsumeEnabled
+			t.Cleanup(func() { common.DataExportEnabled, common.LogConsumeEnabled = oldExport, oldLog })
+			common.DataExportEnabled, common.LogConsumeEnabled = false, true
+			c.Request.RemoteAddr = "192.0.2.15:4567"
+			model.RecordErrorLog(c, user.Id, 1, "example", "sample", "failed", 1, 1, false, "default", &model.LogOther{})
+			model.RecordConsumeLog(c, user.Id, model.RecordConsumeLogParams{ModelName: "example", Other: &model.LogOther{}})
+			var logged []int
+			require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("ip = ? AND user_id = ?", "192.0.2.15", user.Id).Pluck("type", &logged).Error)
+			assert.ElementsMatch(t, []int{model.LogTypeConsume, model.LogTypeError}, logged)
+			policy.ForceIPLogging = false
+		}
+	}
+}
+
+func TestIPSourceAnalytics(t *testing.T) {
+	for _, d := range []struct{ kind, env string }{{"sqlite", ""}, {"postgres", "TEST_POSTGRES_DSN"}, {"mysql", "TEST_MYSQL_DSN"}} {
+		t.Run(d.kind, func(t *testing.T) {
+			if d.env != "" && os.Getenv(d.env) == "" {
+				t.Skip("missing test DSN")
+			}
+			db, _ := newAuditTestDatabase(t, d.kind, os.Getenv(d.env))
+			old := model.LOG_DB
+			model.LOG_DB = db
+			t.Cleanup(func() { model.LOG_DB = old })
+			require.NoError(t, db.AutoMigrate(&model.Log{}))
+			var version string
+			stmt := "SELECT version()"
+			if d.kind == "sqlite" {
+				stmt = "SELECT sqlite_version()"
+			}
+			require.NoError(t, db.Raw(stmt).Scan(&version).Error)
+			t.Log(version)
+			const ip = "2001:db8::1"
+			for _, l := range []model.Log{
+				{CreatedAt: 3601, Type: model.LogTypeConsume, Ip: ip, UserId: 1, Username: "alice", ModelName: "alpha", Quota: 10, PromptTokens: 2, CompletionTokens: 3},
+				{CreatedAt: 3602, Type: model.LogTypeError, Ip: ip, UserId: 1, Username: "alice", ModelName: "alpha"},
+				{CreatedAt: 3603, Type: model.LogTypeTopup, Ip: ip, UserId: 1, Username: "alice", Quota: 100},
+				{CreatedAt: 3604, Type: model.LogTypeConsume, Ip: "", UserId: 2, Username: "bob"},
+				{CreatedAt: 7200, Type: model.LogTypeConsume, Ip: ip, UserId: 1, Username: "alice", ModelName: "alpha"},
+			} {
+				require.NoError(t, db.Create(&l).Error)
+			}
+			filter := model.LogFilter{StartTimestamp: 3600, EndTimestamp: 7199, IP: ip}
+			rows, err := model.GetIPSources(t.Context(), filter)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, model.IPSourceBucket{IP: ip, Username: "alice", UserID: 1, ModelName: "alpha", Hour: 3600, FirstSeen: 3601, LastSeen: 3602, Count: 1, Errors: 1, TokenUsed: 5, Quota: 10}, rows[0])
+			logs, total, err := model.GetUserLogs(2, filter, 0, 10)
+			require.NoError(t, err)
+			assert.Empty(t, logs)
+			assert.Zero(t, total)
+			filter.IP = ""
+			filter.EndTimestamp = 7200
+			rows, err = model.GetIPSources(t.Context(), filter)
+			require.NoError(t, err)
+			assert.Len(t, rows, 3)
+		})
+	}
+}
+
+func TestIPSourceAccess(t *testing.T) {
+	setupAccessTokenAudit(t)
+	router := gin.New()
+	router.Use(middleware.RequestId(), middleware.AccessTokenAudit())
+	router.GET("/api/data/ip-sources", middleware.AdminAuth(), GetIPSources)
+	const url = "/api/data/ip-sources?start_timestamp=1&end_timestamp=7200"
+	t.Setenv("GEOIP_CITY_DB", os.Getenv("TEST_GEOIP_CITY_DB"))
+	require.NoError(t, model.LOG_DB.Create(&model.Log{UserId: 1, Type: model.LogTypeConsume, CreatedAt: 3601, Ip: "81.2.69.160", Content: "private request content"}).Error)
+	for _, role := range []int{common.RoleCommonUser, common.RoleAdminUser} {
+		name := fmt.Sprintf("fixture-user-%d", role)
+		user := model.User{Username: name, AffCode: strconv.Itoa(role), Role: role, Status: common.UserStatusEnabled, AuthVersion: 1}
+		require.NoError(t, model.DB.Create(&user).Error)
+		credential, _ := createScopedAccessToken(t, user.Id, time.Now().Unix()+300, "log:read")
+		if role == common.RoleAdminUser {
+			limited, _ := createScopedAccessToken(t, user.Id, time.Now().Unix()+300, "usage:read")
+			assert.Equal(t, http.StatusForbidden, auditRequest(router, http.MethodGet, url, limited).Code)
+		}
+		for _, path := range []string{url, url + "&ip=invalid", url + "000"} {
+			response := auditRequest(router, http.MethodGet, path, credential)
+			body := response.Body.String()
+			assert.NotContains(t, body, "private request content")
+			if role == common.RoleCommonUser {
+				assert.Equal(t, http.StatusForbidden, response.Code)
+				assert.NotContains(t, body, "81.2.69.160")
+				continue
+			}
+			require.Equal(t, http.StatusOK, response.Code, body)
+			if path != url {
+				assert.Contains(t, body, `"success":false`)
+				continue
+			}
+			require.Contains(t, body, `"ip":"81.2.69.160"`)
+			if os.Getenv("TEST_GEOIP_CITY_DB") != "" {
+				assert.Contains(t, body, "London")
+			}
+		}
 	}
 }

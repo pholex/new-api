@@ -42,6 +42,7 @@ function Fixture() {
         <LogSettingsSection
           defaultValues={{
             LogConsumeEnabled: true,
+            'log_setting.force_ip_logging': true,
             'log_setting.user_export_enabled': true,
             'log_setting.max_range_days': 30,
             'system_task_setting.retention_days': 30,
@@ -92,7 +93,9 @@ test('the page shows the log modules in order, each with its own controls', asyn
     'Server Log Management',
   ])
   const recording = screen.getByRole('group', { name: 'Log recording' })
-  expect(within(recording).getAllByRole('switch')).toHaveLength(1)
+  expect(
+    within(recording).getByRole('switch', { name: 'Require IP logging' })
+  ).toBeChecked()
   expect(
     within(recording).getByRole('switch', { name: 'Record quota usage' })
   ).toBeVisible()

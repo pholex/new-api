@@ -520,6 +520,7 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"inviter_id":        user.InviterId,
 		"linux_do_id":       user.LinuxDOId,
 		"setting":           user.Setting,
+		"force_ip_logging":  operation_setting.GetLogSetting().ForceIPLogging,
 		"stripe_customer":   user.StripeCustomer,
 		"sidebar_modules":   userSetting.SidebarModules, // 正确提取sidebar_modules字段
 		"permissions":       permissions,
@@ -1343,6 +1344,10 @@ func UpdateUserSetting(c *gin.Context) {
 		return
 	}
 
+	if req.RecordIpLog != nil && !*req.RecordIpLog && operation_setting.GetLogSetting().ForceIPLogging {
+		common.ApiErrorT(c, "IP logging is required for all users")
+		return
+	}
 	// 验证预警类型
 	if req.QuotaWarningType != dto.NotifyTypeEmail && req.QuotaWarningType != dto.NotifyTypeWebhook && req.QuotaWarningType != dto.NotifyTypeBark && req.QuotaWarningType != dto.NotifyTypeGotify {
 		common.ApiErrorT(c, "Invalid warning type")

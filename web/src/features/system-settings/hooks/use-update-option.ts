@@ -34,6 +34,7 @@ const STATUS_RELATED_KEYS = new Set([
   'Chats',
   'Notice',
   'LogConsumeEnabled',
+  'log_setting.force_ip_logging',
   'log_setting.user_export_enabled',
   'log_setting.max_range_days',
   'QuotaPerUnit',

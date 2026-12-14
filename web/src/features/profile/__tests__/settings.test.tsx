@@ -64,6 +64,24 @@ function sentBody(put: { mock: { calls: unknown[][] } }): unknown {
 }
 
 describe('user settings saves across profile and security', () => {
+  it('keeps a prior IP opt-out out of unrelated saves when logging is enforced', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          ...profile,
+          force_ip_logging: true,
+          setting: JSON.stringify({ ...settings, record_ip_log: false }),
+        },
+      },
+    })
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    await updateUserSettings({ quota_warning_threshold: 900 })
+    expect(sentBody(put)).not.toHaveProperty('record_ip_log')
+    expect(sentBody(put)).toMatchObject({ quota_warning_threshold: 900 })
+  })
   it('disabling IP recording sends the latest complete notification settings', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue({
       data: {

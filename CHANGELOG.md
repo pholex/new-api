@@ -1,5 +1,10 @@
 # TokenWeave changes for new-api
 
+## 20261214.4 · 2026-12-14
+
+- Add administrator source IP analytics and IP filters for models and usage logs. Set GEOIP_CITY_DB to a local GeoIP City MMDB file for optional offline location lookup.
+- Require IP logging for usage and error logs by default. Administrators can restore personal preferences in log settings. The privacy card shows when recording is mandatory.
+
 ## 20261214.3 · 2026-12-14
 
 - Exclude GitHub event data from Docker builds and disable build record uploads. Keep the image digest in the workflow summary.

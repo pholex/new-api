@@ -181,6 +181,7 @@ function PerformanceOverviewFallback() {
   )
 }
 
+const IPSources = lazy(() => import('./components/ip-sources'))
 const SECTION_META: Record<DashboardSectionId, { titleKey: string }> = {
   overview: {
     titleKey: 'Overview',
@@ -191,6 +192,7 @@ const SECTION_META: Record<DashboardSectionId, { titleKey: string }> = {
   flow: {
     titleKey: 'Flow',
   },
+  ips: { titleKey: 'Source IP analytics' },
   users: {
     titleKey: 'User Analytics',
   },
@@ -221,6 +223,7 @@ export function Dashboard() {
       }
     }
   )
+  const [showUserIPs, setShowUserIPs] = useState(false)
   const [flowSensitiveVisible, setFlowSensitiveVisible] = useState(true)
 
   const handleFilterChange = useCallback((filters: DashboardFilters) => {
@@ -253,7 +256,9 @@ export function Dashboard() {
   const visibleSections = useMemo(
     () =>
       DASHBOARD_SECTION_IDS.filter(
-        (section) => section !== 'overview' && (section !== 'users' || isAdmin)
+        (section) =>
+          section !== 'overview' &&
+          (!['users', 'ips'].includes(section) || isAdmin)
       ),
     [isAdmin]
   )
@@ -276,6 +281,7 @@ export function Dashboard() {
           onPreferencesChange={handleChartPreferencesChange}
         />
         <ModelsFilter
+          showIP
           preferences={chartPreferences}
           currentFilters={modelFilters}
           onFilterChange={handleFilterChange}
@@ -320,7 +326,18 @@ export function Dashboard() {
         />
       </>
     ) : null
-  const sectionActions = modelActions ?? flowActions
+  const userActions =
+    isAdmin && activeSection === 'users' ? (
+      <Button
+        variant='outline'
+        size='sm'
+        aria-pressed={showUserIPs}
+        onClick={() => setShowUserIPs(!showUserIPs)}
+      >
+        {t('Source IP analytics')}
+      </Button>
+    ) : null
+  const sectionActions = modelActions ?? flowActions ?? userActions
 
   if (activeSection === 'overview') {
     return <OverviewDashboard />
@@ -353,6 +370,11 @@ export function Dashboard() {
           </div>
           {activeSection === 'models' && (
             <>
+              {isAdmin && modelFilters.ip && (
+                <Button variant='outline' onClick={handleResetFilters}>
+                  {t('Reset')} · {modelFilters.ip}
+                </Button>
+              )}
               <FadeIn>
                 <Suspense fallback={<LogStatCardsFallback />}>
                   <LazyLogStatCards
@@ -361,7 +383,7 @@ export function Dashboard() {
                   />
                 </Suspense>
               </FadeIn>
-              {isAdmin && (
+              {isAdmin && !modelFilters.ip && (
                 <FadeIn delay={0.05}>
                   <Suspense fallback={<PerformanceOverviewFallback />}>
                     <LazyPerformanceOverview />
@@ -396,7 +418,18 @@ export function Dashboard() {
               </FadeIn>
             </>
           )}
-          {activeSection === 'users' && (
+          {isAdmin &&
+            (activeSection === 'ips' ||
+              (activeSection === 'users' && showUserIPs)) && (
+              <Suspense fallback={<ModelChartsFallback />}>
+                <IPSources
+                  key={activeSection}
+                  byUser={activeSection === 'users'}
+                  preferences={chartPreferences}
+                />
+              </Suspense>
+            )}
+          {isAdmin && activeSection === 'users' && !showUserIPs && (
             <FadeIn>
               <Suspense fallback={<ModelChartsFallback />}>
                 <LazyUserCharts

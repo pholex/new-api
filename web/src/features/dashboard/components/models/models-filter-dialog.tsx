@@ -51,6 +51,8 @@ import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 interface ModelsFilterProps {
+  hideWeek?: boolean
+  showIP?: boolean
   preferences: DashboardChartPreferences
   // The filters currently applied to the dashboard. The dialog edits a copy of
   // these so reopening it never discards a manually picked range.
@@ -101,6 +103,9 @@ export function ModelsFilter(props: ModelsFilterProps) {
   // 使用已缓存的用户数据，避免重复调用 API
   const user = useAuthStore((state) => state.auth.user)
   const isAdmin = user?.role && user.role >= 10
+  const granularities = TIME_GRANULARITY_OPTIONS.filter(
+    (option) => !props.hideWeek || option.value !== 'week'
+  )
 
   const [open, setOpen] = useState(false)
   const [filters, setFilters] = useState<DashboardFilters>(
@@ -150,8 +155,9 @@ export function ModelsFilter(props: ModelsFilterProps) {
     value: Date | string | undefined
   ) => {
     setFilters((prev) => ({ ...prev, [field]: value }))
-    if (field === 'start_timestamp' || field === 'end_timestamp')
+    if (field === 'start_timestamp' || field === 'end_timestamp') {
       setSelectedRange(null)
+    }
   }
 
   const handleQuickRange = (days: number) => {
@@ -161,7 +167,9 @@ export function ModelsFilter(props: ModelsFilterProps) {
       ...prev,
       start_timestamp: start,
       end_timestamp: end,
-      time_granularity: granularityForRangeDays(days),
+      time_granularity: granularityForRangeDays(
+        props.hideWeek ? Math.min(days, 14) : days
+      ),
     }))
     setSelectedRange(days)
   }
@@ -257,12 +265,10 @@ export function ModelsFilter(props: ModelsFilterProps) {
           <div className='grid gap-2'>
             <Label htmlFor='time_granularity'>{t('Time Granularity')}</Label>
             <Select
-              items={[
-                ...TIME_GRANULARITY_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: t(option.label),
-                })),
-              ]}
+              items={granularities.map((option) => ({
+                value: option.value,
+                label: t(option.label),
+              }))}
               value={filters.time_granularity}
               onValueChange={(value) =>
                 handleChange('time_granularity', value as TimeGranularity)
@@ -273,7 +279,7 @@ export function ModelsFilter(props: ModelsFilterProps) {
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
                 <SelectGroup>
-                  {TIME_GRANULARITY_OPTIONS.map((option) => (
+                  {granularities.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
                       {t(option.label)}
                     </SelectItem>
@@ -287,6 +293,16 @@ export function ModelsFilter(props: ModelsFilterProps) {
           {isAdmin && (
             <>
               <SectionDivider label={t('Admin Only')} />
+              {props.showIP && (
+                <div className='grid gap-2'>
+                  <Label htmlFor='source-ip'>{t('IP Address')}</Label>
+                  <Input
+                    id='source-ip'
+                    value={filters.ip ?? ''}
+                    onChange={(e) => handleChange('ip', e.target.value)}
+                  />
+                </div>
+              )}
 
               <div className='grid gap-2'>
                 <Label htmlFor='username'>{t('Username')}</Label>

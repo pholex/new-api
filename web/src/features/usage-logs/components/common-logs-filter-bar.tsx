@@ -92,6 +92,7 @@ function buildSearchSourceKey(values: {
   token?: unknown
   group?: unknown
   username?: unknown
+  ip?: unknown
   requestId?: unknown
   upstreamRequestId?: unknown
   type?: unknown
@@ -104,6 +105,7 @@ function buildSearchSourceKey(values: {
     values.token,
     values.group,
     values.username,
+    values.ip,
     values.requestId,
     values.upstreamRequestId,
     Array.isArray(values.type) ? values.type.join(',') : values.type,
@@ -156,6 +158,7 @@ export function CommonLogsFilterBar<TData>(
       token: searchParams.token,
       group: searchParams.group,
       username: searchParams.username,
+      ip: searchParams.ip,
       requestId: searchParams.requestId,
       upstreamRequestId: searchParams.upstreamRequestId,
       type: searchParams.type,
@@ -170,6 +173,7 @@ export function CommonLogsFilterBar<TData>(
       token: searchParams.token || undefined,
       group: searchParams.group || undefined,
       username: searchParams.username || undefined,
+      ip: searchParams.ip || undefined,
       requestId: searchParams.requestId || undefined,
       upstreamRequestId: searchParams.upstreamRequestId || undefined,
     }
@@ -186,6 +190,7 @@ export function CommonLogsFilterBar<TData>(
     searchParams.token,
     searchParams.group,
     searchParams.username,
+    searchParams.ip,
     searchParams.requestId,
     searchParams.upstreamRequestId,
     searchParams.type,
@@ -266,6 +271,7 @@ export function CommonLogsFilterBar<TData>(
     !!filters.token ||
     !!filters.username ||
     !!filters.channel ||
+    !!filters.ip ||
     !!filters.requestId ||
     !!filters.upstreamRequestId
 
@@ -277,6 +283,7 @@ export function CommonLogsFilterBar<TData>(
     filters.token,
     isAdmin ? filters.username : undefined,
     isAdmin ? filters.channel : undefined,
+    filters.ip,
     filters.requestId,
     filters.upstreamRequestId,
   ].filter(Boolean).length
@@ -465,6 +472,15 @@ export function CommonLogsFilterBar<TData>(
           />
         </LogsFilterField>
       )}
+      <LogsFilterField>
+        <LogsFilterInput
+          placeholder={t('IP Address')}
+          className={sensitiveInputClass}
+          value={filters.ip || ''}
+          onChange={(e) => handleChange('ip', e.target.value)}
+          onKeyDown={handleKeyDown}
+        />
+      </LogsFilterField>
       <LogsFilterField>
         <LogsFilterInput
           placeholder={t('Request ID')}

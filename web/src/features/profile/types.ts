@@ -35,6 +35,7 @@ export interface ApiResponse<T = unknown> {
  * User profile data
  */
 export interface UserProfile {
+  force_ip_logging?: boolean
   has_password?: boolean
   permissions?: UserPermissions
   /** User ID */

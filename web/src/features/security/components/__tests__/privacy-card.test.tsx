@@ -49,14 +49,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function renderPrivacy() {
+function renderPrivacy(userProfile = profile) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   const onUpdate = vi.fn()
   const rendered = render(
     <QueryClientProvider client={client}>
-      <PrivacyCard profile={profile} onUpdate={onUpdate} />
+      <PrivacyCard profile={userProfile} onUpdate={onUpdate} />
       <Toaster />
     </QueryClientProvider>
   )
@@ -64,6 +64,20 @@ function renderPrivacy() {
 }
 
 describe('privacy settings', () => {
+  it('locks recording on and explains the policy even after an earlier opt-out', () => {
+    renderPrivacy({
+      ...profile,
+      force_ip_logging: true,
+      setting: JSON.stringify({ record_ip_log: false }),
+    })
+    const toggle = screen.getByRole('switch', { name: 'Record IP Address' })
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Save Settings' })).toBeDisabled()
+    expect(
+      screen.getByText('IP logging is required for all users')
+    ).toBeVisible()
+  })
   it('keyboard toggling off saves false and refreshes the displayed profile', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({
       data: { success: true, data: profile },

@@ -39,6 +39,7 @@ type PrivacyCardProps = {
 
 export function PrivacyCard(props: PrivacyCardProps) {
   const { t } = useTranslation()
+  const forced = props.profile.force_ip_logging === true
   const [recordIpLog, setRecordIpLog] = useState(() =>
     Boolean(parseUserSettings(props.profile.setting).record_ip_log)
   )
@@ -66,23 +67,28 @@ export function PrivacyCard(props: PrivacyCardProps) {
   return (
     <TitledCard
       title={t('Record IP Address')}
-      description={t('Log IP address for usage and error logs')}
+      description={
+        forced
+          ? t('IP logging is required for all users')
+          : t('Log IP address for usage and error logs')
+      }
       disableHoverEffect
     >
       <div className='flex items-center justify-between gap-4'>
         <Label htmlFor='security-record-ip'>{t('Record IP Address')}</Label>
         <Switch
           id='security-record-ip'
-          checked={recordIpLog}
+          className={forced ? 'data-disabled:grayscale' : undefined}
+          checked={forced || recordIpLog}
           onCheckedChange={setRecordIpLog}
-          disabled={save.isPending}
+          disabled={forced || save.isPending}
         />
       </div>
       <div className='mt-4 flex justify-end'>
         <Button
           type='button'
           onClick={() => save.mutate()}
-          disabled={save.isPending}
+          disabled={forced || save.isPending}
         >
           {save.isPending && <Loader2 className='size-4 animate-spin' />}
           {save.isPending ? t('Saving...') : t('Save Settings')}
