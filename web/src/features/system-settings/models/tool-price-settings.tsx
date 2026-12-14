@@ -103,24 +103,15 @@ function parseInitialPrices(
   if (!rawValue) return { ...DEFAULT_PRICES }
   try {
     const parsed = JSON.parse(rawValue) as unknown
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      !Array.isArray(parsed) &&
-      Object.keys(parsed as object).length > 0
-    ) {
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const validPrices: Record<string, number> = {}
       for (const [key, value] of Object.entries(parsed)) {
         if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
           validPrices[key] = value
         }
       }
-      // Merge defaults first so newly introduced tools appear for old stored
-      // configs, while explicit stored values (including 0) still win.
-      return {
-        ...DEFAULT_PRICES,
-        ...validPrices,
-      }
+      // A saved object is the complete price list, even when empty.
+      return validPrices
     }
   } catch {
     // fall through to defaults

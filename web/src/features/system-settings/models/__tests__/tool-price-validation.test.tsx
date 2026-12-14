@@ -79,7 +79,7 @@ describe('tool price validation', () => {
     queryClient.clear()
   })
 
-  test('shows the DeepSeek Search and Fetch prices for a config saved before they existed', () => {
+  test('only shows saved rules until the user restores defaults', () => {
     const queryClient = new QueryClient()
 
     render(
@@ -88,12 +88,38 @@ describe('tool price validation', () => {
       </QueryClientProvider>
     )
 
+    expect(screen.getAllByRole('spinbutton')).toHaveLength(1)
+    expect(screen.queryByDisplayValue('web_search_preview:gpt-4o*')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore defaults' }))
     for (const key of ['deepseek_search', 'deepseek_fetch']) {
       expect(
         screen.getByRole('spinbutton', { name: `Price ($/1K calls): ${key}` })
       ).toHaveValue(0.75)
     }
 
+    queryClient.clear()
+  })
+
+  test('reloading an empty price map keeps all rules deleted', () => {
+    const queryClient = new QueryClient()
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <ToolPriceSettings defaultValue='{"web_search_preview":0}' />
+      </QueryClientProvider>
+    )
+    expect(
+      screen.getByRole('spinbutton', {
+        name: 'Price ($/1K calls): web_search_preview',
+      })
+    ).toHaveValue(0)
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ToolPriceSettings defaultValue='{}' />
+      </QueryClientProvider>
+    )
+    expect(screen.getByText('No tools configured')).toBeInTheDocument()
+    expect(screen.queryAllByRole('spinbutton')).toHaveLength(0)
     queryClient.clear()
   })
 })

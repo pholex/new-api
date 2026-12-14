@@ -19,8 +19,8 @@ import (
 //   - "tool_name"              → default price for all models
 //   - "tool_name:model_prefix*" → override for models matching the prefix
 //
-// Effective index: hardcoded defaults → hardcoded model overrides → valid
-// operator values. Lookup uses the longest model prefix before the tool
+// Built-ins initialize a fresh installation. A saved map replaces them in full.
+// Lookup uses the longest model prefix before the tool
 // default, and a matched numeric zero is terminal.
 //
 // Built-in keys are written in the vendor's list currency.
@@ -37,7 +37,7 @@ const (
 	defaultSearchPreviewModelPrice   = 25.0
 )
 
-// seedHardcodedToolPrices injects compile-time built-in fallbacks (tool
+// seedHardcodedToolPrices sets the initial prices (tool
 // defaults and model-prefix overrides) into the destination. The source is
 // constants, not a mutable package map or operator configuration.
 func seedHardcodedToolPrices(prices map[string]float64) {
@@ -96,7 +96,7 @@ func seedHardcodedToolPrices(prices map[string]float64) {
 }
 
 // ToolPriceSetting is managed by config.GlobalConfig.Register.
-// Prices holds operator overrides only; hardcoded fallbacks live in the index.
+// Prices contains the complete active price list, including explicit zeroes.
 type ToolPriceSetting struct {
 	Prices map[string]float64 `json:"prices"`
 }
@@ -112,9 +112,8 @@ var builtInToolNames = make(map[string]struct{})
 
 func init() {
 	config.GlobalConfig.Register("tool_price_setting", &toolPriceSetting)
-	seed := make(map[string]float64)
-	seedHardcodedToolPrices(seed)
-	for key := range seed {
+	seedHardcodedToolPrices(toolPriceSetting.Prices)
+	for key := range toolPriceSetting.Prices {
 		name, _, _ := strings.Cut(key, ":")
 		builtInToolNames[name] = struct{}{}
 	}
@@ -194,13 +193,13 @@ func ValidateToolPricesJSON(value string) error {
 }
 
 // LoadToolPricesFromJSONString replaces the complete operator price map.
-// Invalid legacy entries are ignored individually so valid sibling overrides
-// survive, while missing built-in keys continue to use hardcoded fallbacks.
+// Invalid legacy entries are skipped. An empty object clears every surcharge.
 func LoadToolPricesFromJSONString(value string) {
 	prices, err := decodeToolPricesJSON(value, true)
 	if err != nil {
 		common.SysError(common.LogText("failed to load tool prices, using hardcoded fallbacks: %s", err.Error()))
 		prices = make(map[string]float64)
+		seedHardcodedToolPrices(prices)
 	}
 	toolPriceSetting.Prices = prices
 	RebuildToolPriceIndex()
@@ -209,21 +208,15 @@ func LoadToolPricesFromJSONString(value string) {
 // RebuildToolPriceIndex rebuilds the lookup index from the current config.
 // Called on init and after config updates. Not on the billing hot path.
 func RebuildToolPriceIndex() {
-	merged := make(map[string]float64, 9+len(toolPriceSetting.Prices))
-	seedHardcodedToolPrices(merged)
-	for k, v := range toolPriceSetting.Prices {
-		if !isValidToolPrice(v) {
-			continue
-		}
-		merged[k] = v
-	}
-
 	idx := &toolPriceIndex{
 		defaults: make(map[string]float64),
 		prefixes: make(map[string][]prefixEntry),
 	}
 
-	for key, price := range merged {
+	for key, price := range toolPriceSetting.Prices {
+		if !isValidToolPrice(price) {
+			continue
+		}
 		before, after, ok := strings.Cut(key, ":")
 		if !ok {
 			idx.defaults[key] = price

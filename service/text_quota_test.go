@@ -1091,9 +1091,10 @@ func TestComposeTieredTextQuotaKeepsToolCallSurcharges(t *testing.T) {
 	ctx, _ := gin.CreateTestContext(w)
 
 	// 11 $/1K => 0.011 per completed image output, matching the prior fixed low-tier charge.
+	originalPrice := operation_setting.GetToolPrice(dto.BuildInToolImageGeneration)
 	operation_setting.SetToolPriceForTest(dto.BuildInToolImageGeneration, 11.0)
 	t.Cleanup(func() {
-		operation_setting.DeleteToolPriceForTest(dto.BuildInToolImageGeneration)
+		operation_setting.SetToolPriceForTest(dto.BuildInToolImageGeneration, originalPrice)
 	})
 
 	relayInfo := &relaycommon.RelayInfo{
@@ -1571,9 +1572,6 @@ func TestCalculateTextToolCallSurchargeGeminiFunctionCall(t *testing.T) {
 func TestCalculateTextToolCallSurchargeImageGenerationDefaultPrice(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	t.Cleanup(func() {
-		operation_setting.DeleteToolPriceForTest(dto.BuildInToolImageGeneration)
-	})
 
 	relayInfo := &relaycommon.RelayInfo{
 		OriginModelName: "gpt-5.1",
@@ -1601,9 +1599,10 @@ func TestCalculateTextToolCallSurchargeImageGenerationDefaultPrice(t *testing.T)
 func TestCalculateTextToolCallSurchargeImageGenerationExplicitZeroDisables(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	originalPrice := operation_setting.GetToolPrice(dto.BuildInToolImageGeneration)
 	operation_setting.SetToolPriceForTest(dto.BuildInToolImageGeneration, 0)
 	t.Cleanup(func() {
-		operation_setting.DeleteToolPriceForTest(dto.BuildInToolImageGeneration)
+		operation_setting.SetToolPriceForTest(dto.BuildInToolImageGeneration, originalPrice)
 	})
 
 	relayInfo := &relaycommon.RelayInfo{
@@ -1624,9 +1623,6 @@ func TestCalculateTextToolCallSurchargeImageGenerationExplicitZeroDisables(t *te
 func TestCalculateTextQuotaSummaryImageGenerationUsesStructuredSurcharge(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	t.Cleanup(func() {
-		operation_setting.DeleteToolPriceForTest(dto.BuildInToolImageGeneration)
-	})
 
 	relayInfo := &relaycommon.RelayInfo{
 		OriginModelName: "gpt-5.1",
