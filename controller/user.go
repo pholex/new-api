@@ -225,11 +225,13 @@ func Register(c *gin.Context) {
 		common.ApiErrorT(c, "Password registration has been disabled by administrator, please use third-party account verification")
 		return
 	}
-	limitRegistration := common.GetEnvOrDefaultBool("REGISTRATION_RATE_LIMIT_ENABLED", common.RedisEnabled)
+	limitRegistration := registrationLimitsEnabled()
+	var limits registrationLimits
 	var registrationIP string
 	if limitRegistration {
 		var ok bool
-		registrationIP, ok = limitRegistrationAttempt(c)
+		limits = currentRegistrationLimits()
+		registrationIP, ok = limits.limitRegistrationAttempt(c)
 		if !ok {
 			return
 		}
@@ -254,7 +256,7 @@ func Register(c *gin.Context) {
 	verifiedEmail := ""
 	if verifyEmail && limitRegistration && user.Email != "" {
 		emailKey := common.GenerateHMAC("registration:email:" + user.Email)
-		if _, ok := takeRegistrationLimits(c, registrationLimit{"email:" + emailKey, 3, time.Hour}); !ok {
+		if _, ok := takeRegistrationLimits(c, registrationLimit{"email:" + emailKey, limits.EmailHour, time.Hour}); !ok {
 			return
 		}
 	}
@@ -300,7 +302,7 @@ func Register(c *gin.Context) {
 	var reservation *registrationReservation
 	if limitRegistration {
 		var ok bool
-		reservation, ok = reserveRegistration(c, registrationIP)
+		reservation, ok = limits.reserveRegistration(c, registrationIP)
 		if !ok {
 			return
 		}

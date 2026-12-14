@@ -402,6 +402,8 @@ export type OperationsSettings = {
 }
 
 export type SecuritySettings = {
+  RegistrationLimits: string
+  RegistrationLimitsActive: boolean
   ModelRequestRateLimitEnabled: boolean
   ModelRequestRateLimitCount: number
   ModelRequestRateLimitSuccessCount: number

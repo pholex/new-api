@@ -1,5 +1,10 @@
 # TokenWeave changes for new-api
 
+## 20261215.2 · 2026-12-15
+
+- Super administrators can adjust eight Redis registration thresholds in System Settings → Security & Limits → Registration limits. Saving updates the policy without restarting the service or clearing existing counters.
+- By default, allow 2 public password registration attempts per IPv4 /24 or IPv6 /64 in a rolling 24 hours and 2 site-wide in a rolling minute. Failed submissions that reach the limiter also count.
+
 ## 20261215.1 · 2026-12-15
 
 - Limit public password registration across replicas using Redis rolling windows. Each IP gets 3 attempts per 10 minutes and 5 per day. Each IPv4 /24 or IPv6 /64 gets 10 per day. A verified-email flow allows 3 attempts per normalized address per hour. The site allows 10 attempts per minute.

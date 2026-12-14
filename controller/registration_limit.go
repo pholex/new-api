@@ -49,10 +49,59 @@ return 0
 `)
 
 const (
-	registrationNamespace = "rateLimit:{registration}:v1:"
-	registrationCookie    = "__Host-registration"
-	registrationDay       = 24 * time.Hour
+	registrationLimitsOption       = "RegistrationLimits"
+	registrationLimitsActiveOption = "RegistrationLimitsActive"
+	registrationNamespace          = "rateLimit:{registration}:v1:"
+	registrationCookie             = "__Host-registration"
+	registrationDay                = 24 * time.Hour
 )
+
+type registrationLimits struct {
+	IPShort        int `json:"ip_short"`
+	IPDay          int `json:"ip_day"`
+	NetworkDay     int `json:"network_day"`
+	SiteMinute     int `json:"site_minute"`
+	EmailHour      int `json:"email_hour"`
+	CreatedIP      int `json:"created_ip"`
+	CreatedBrowser int `json:"created_browser"`
+	CreatedSite    int `json:"created_site"`
+}
+
+func parseRegistrationLimits(raw string) (registrationLimits, bool) {
+	var limits registrationLimits
+	if common.UnmarshalJsonStr(raw, &limits) != nil {
+		return registrationLimits{}, false
+	}
+	for _, v := range []int{
+		limits.IPShort, limits.IPDay, limits.NetworkDay, limits.SiteMinute,
+		limits.EmailHour, limits.CreatedIP, limits.CreatedBrowser, limits.CreatedSite,
+	} {
+		if v < 1 || v > 100000 {
+			return registrationLimits{}, false
+		}
+	}
+	return limits, true
+}
+
+// Read one complete policy for the entire registration, including its reservation.
+func currentRegistrationLimits() registrationLimits {
+	common.OptionMapRWMutex.RLock()
+	raw := common.OptionMap[registrationLimitsOption]
+	common.OptionMapRWMutex.RUnlock()
+	if raw != "" {
+		if limits, valid := parseRegistrationLimits(raw); valid {
+			return limits
+		}
+	}
+	return registrationLimits{
+		IPShort: 3, IPDay: 5, NetworkDay: 2, SiteMinute: 2, EmailHour: 3,
+		CreatedIP: 2, CreatedBrowser: 2, CreatedSite: 20,
+	}
+}
+
+func registrationLimitsEnabled() bool {
+	return common.GetEnvOrDefaultBool("REGISTRATION_RATE_LIMIT_ENABLED", common.RedisEnabled)
+}
 
 type registrationLimit struct {
 	key     string
@@ -100,7 +149,7 @@ func (r *registrationReservation) release() {
 	}
 }
 
-func limitRegistrationAttempt(c *gin.Context) (string, bool) {
+func (limits registrationLimits) limitRegistrationAttempt(c *gin.Context) (string, bool) {
 	addr, err := netip.ParseAddr(c.ClientIP())
 	if err != nil {
 		c.AbortWithStatus(http.StatusBadRequest)
@@ -115,15 +164,15 @@ func limitRegistrationAttempt(c *gin.Context) (string, bool) {
 	ip := common.GenerateHMAC("registration:ip:" + addr.String())
 	subnet := common.GenerateHMAC("registration:network:" + network.String())
 	_, ok := takeRegistrationLimits(c,
-		registrationLimit{"ip:short:" + ip, 3, 10 * time.Minute},
-		registrationLimit{"ip:day:" + ip, 5, registrationDay},
-		registrationLimit{"network:" + subnet, 10, registrationDay},
-		registrationLimit{"site:attempt", 10, time.Minute},
+		registrationLimit{"ip:short:" + ip, limits.IPShort, 10 * time.Minute},
+		registrationLimit{"ip:day:" + ip, limits.IPDay, registrationDay},
+		registrationLimit{"network:" + subnet, limits.NetworkDay, registrationDay},
+		registrationLimit{"site:attempt", limits.SiteMinute, time.Minute},
 	)
 	return ip, ok
 }
 
-func reserveRegistration(c *gin.Context, ip string) (*registrationReservation, bool) {
+func (limits registrationLimits) reserveRegistration(c *gin.Context, ip string) (*registrationReservation, bool) {
 	// This host-only browser marker grants no authority. It is supplementary:
 	// clearing cookies never resets IP or site limits.
 	value, _ := c.Cookie(registrationCookie)
@@ -132,9 +181,9 @@ func reserveRegistration(c *gin.Context, ip string) (*registrationReservation, b
 		device = uuid.New()
 	}
 	reservation, ok := takeRegistrationLimits(c,
-		registrationLimit{"created:ip:" + ip, 2, registrationDay},
-		registrationLimit{"created:browser:" + common.GenerateHMAC("registration:browser:"+device.String()), 2, registrationDay},
-		registrationLimit{"site:created", 20, registrationDay},
+		registrationLimit{"created:ip:" + ip, limits.CreatedIP, registrationDay},
+		registrationLimit{"created:browser:" + common.GenerateHMAC("registration:browser:"+device.String()), limits.CreatedBrowser, registrationDay},
+		registrationLimit{"site:created", limits.CreatedSite, registrationDay},
 	)
 	if ok {
 		http.SetCookie(c.Writer, &http.Cookie{Name: registrationCookie, Value: device.String(), Path: "/", MaxAge: 86400, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})

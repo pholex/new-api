@@ -86,7 +86,9 @@ func GetOptions(c *gin.Context) {
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
 	for k, v := range common.OptionMap {
-		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" {
+		switch k {
+		case registrationLimitsOption, registrationLimitsActiveOption, "theme.frontend",
+			"billing_setting.billing_mode", "billing_setting.billing_expr", "ResendKeyConfigured":
 			continue
 		}
 		value := common.Interface2String(v)
@@ -111,6 +113,16 @@ func GetOptions(c *gin.Context) {
 		Key: "ResendKeyConfigured", Value: strconv.FormatBool(strings.TrimSpace(common.OptionMap["ResendApiKey"]) != ""),
 	})
 	common.OptionMapRWMutex.Unlock()
+	limits, err := common.Marshal(currentRegistrationLimits())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	options = append(options,
+		&model.Option{Key: registrationLimitsOption, Value: string(limits)},
+		&model.Option{Key: registrationLimitsActiveOption, Value: strconv.FormatBool(registrationLimitsEnabled() && common.RDB != nil)},
+	)
+
 	// Display the same effective expressions used by pricing and settlement,
 	// including built-in defaults absent from persisted administrator options.
 	for key, values := range map[string]map[string]string{
@@ -441,7 +453,23 @@ func UpdateOption(c *gin.Context) {
 		common.ApiSuccess(c, change)
 		return
 	}
-	if option.Key == service.SpendGuardOption {
+	if option.Key == registrationLimitsActiveOption {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	if option.Key == registrationLimitsOption {
+		limits, valid := parseRegistrationLimits(option.Value.(string))
+		if !valid {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		encoded, encodeErr := common.Marshal(limits)
+		if encodeErr != nil {
+			common.ApiError(c, encodeErr)
+			return
+		}
+		err = model.UpdateOptionsBulk(map[string]string{option.Key: string(encoded)})
+	} else if option.Key == service.SpendGuardOption {
 		cfg, parseErr := service.ParseSpendGuardConfig(option.Value.(string))
 		if parseErr != nil {
 			common.ApiError(c, parseErr)
