@@ -283,6 +283,7 @@ func TestSendEmailUsesExplicitStartTLSWithInsecureCertificate(t *testing.T) {
 	SMTPToken = "secret"
 	SystemName = "New API"
 
+	require.ErrorContains(t, SendCredentialEmail("API key", "receiver@example.com", "test"), "verified TLS")
 	err := SendEmail("Verification", "receiver@example.com", "<p>123456</p>")
 	require.NoError(t, err)
 
@@ -332,6 +333,7 @@ func TestSendEmailDoesNotAutoUpgradeWhenStartTLSDisabled(t *testing.T) {
 	SMTPToken = "secret"
 	SystemName = "New API"
 
+	require.ErrorContains(t, SendCredentialEmail("API key", "receiver@example.com", "test"), "verified TLS")
 	err := SendEmail("Verification", "receiver@example.com", "<p>123456</p>")
 	require.NoError(t, err)
 
@@ -391,7 +393,7 @@ func TestNewSMTPClientHonorsExplicitStartTLSWhenPortIs465(t *testing.T) {
 	SMTPStartTLSEnabled = true
 	SMTPInsecureSkipVerify = true
 
-	client, err := newSMTPClient(fmt.Sprintf("%s:%d", server.host, server.port))
+	client, err := newSMTPClient(fmt.Sprintf("%s:%d", server.host, server.port), false)
 	require.NoError(t, err)
 	defer client.Close()
 
@@ -414,7 +416,7 @@ func TestNewSMTPClientKeepsImplicitTLSForLegacyPort465(t *testing.T) {
 	SMTPStartTLSEnabled = false
 	SMTPInsecureSkipVerify = true
 
-	client, err := newSMTPClient(fmt.Sprintf("%s:%d", server.host, server.port))
+	client, err := newSMTPClient(fmt.Sprintf("%s:%d", server.host, server.port), false)
 	require.NoError(t, err)
 	defer client.Close()
 }

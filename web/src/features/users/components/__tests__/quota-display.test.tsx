@@ -325,7 +325,11 @@ it('shows zero in the API key column for a user without keys', async () => {
   const row = screen.getByRole('row', {
     name: /long-user-name-for-table-layout/,
   })
-  expect(within(row).getByRole('cell', { name: '0' })).toBeInTheDocument()
+  expect(within(row).getByText('0')).toBeInTheDocument()
+  expect(within(row).getByText('No email')).toBeInTheDocument()
+  expect(
+    within(row).queryByRole('button', { name: 'Create for user' })
+  ).not.toBeInTheDocument()
 })
 
 it('updates the API key count formatting when the interface language changes', async () => {

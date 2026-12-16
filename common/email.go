@@ -4,18 +4,19 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
+	"net"
+	"net/mail"
 	"net/smtp"
 	"slices"
 	"strings"
 	"time"
 )
 
-func generateMessageID() (string, error) {
-	split := strings.Split(SMTPFrom, "@")
-	if len(split) < 2 {
+func generateMessageID(from string) (string, error) {
+	_, domain, ok := strings.Cut(from, "@")
+	if !ok {
 		return "", fmt.Errorf("invalid SMTP account")
 	}
-	domain := strings.Split(SMTPFrom, "@")[1]
 	return fmt.Sprintf("<%d.%s@%s>", time.Now().UnixNano(), GetRandomString(12), domain), nil
 }
 
@@ -41,41 +42,70 @@ func smtpTLSConfig() *tls.Config {
 	}
 }
 
-func newSMTPClient(addr string) (*smtp.Client, error) {
-	if SMTPSSLEnabled || (SMTPPort == 465 && !SMTPStartTLSEnabled) {
-		conn, err := tls.Dial("tcp", addr, smtpTLSConfig())
-		if err != nil {
-			return nil, err
+func newSMTPClient(addr string, credential bool) (*smtp.Client, error) {
+	implicitTLS := SMTPSSLEnabled || (SMTPPort == 465 && !SMTPStartTLSEnabled)
+	startTLS := SMTPStartTLSEnabled && !implicitTLS
+	config := smtpTLSConfig()
+	var dialer net.Dialer
+	if credential {
+		if config.InsecureSkipVerify || (!implicitTLS && !startTLS) {
+			return nil, fmt.Errorf("verified TLS is required for credential delivery")
 		}
-		client, err := smtp.NewClient(conn, SMTPServer)
-		if err != nil {
-			_ = conn.Close()
-			return nil, err
-		}
-		return client, nil
+		config.MinVersion = tls.VersionTLS12
+		dialer.Deadline = time.Now().Add(20 * time.Second)
 	}
-
-	client, err := smtp.Dial(addr)
+	conn, err := dialer.Dial("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-
-	if SMTPStartTLSEnabled {
-		startTLSSupported, _ := client.Extension("STARTTLS")
-		if !startTLSSupported {
+	if credential {
+		if err := conn.SetDeadline(dialer.Deadline); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+	}
+	if implicitTLS {
+		conn = tls.Client(conn, config)
+	}
+	client, err := smtp.NewClient(conn, config.ServerName)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if startTLS {
+		if ok, _ := client.Extension("STARTTLS"); !ok {
 			_ = client.Close()
 			return nil, fmt.Errorf("SMTP server does not support STARTTLS")
 		}
-		if err := client.StartTLS(smtpTLSConfig()); err != nil {
+		if err := client.StartTLS(config); err != nil {
 			_ = client.Close()
 			return nil, err
 		}
 	}
-
 	return client, nil
 }
 
+// IsSingleMailbox excludes display names, address lists and extra mail headers.
+func IsSingleMailbox(email string) bool {
+	if email == "" || len(email) > 254 || strings.ContainsAny(email, ";,\r\n\x00") {
+		return false
+	}
+	address, err := mail.ParseAddress(email)
+	return err == nil && address.Address == email && address.Name == ""
+}
+
+func SendCredentialEmail(subject, receiver, content string) error {
+	if !IsSingleMailbox(receiver) {
+		return NewMessage("Invalid email address")
+	}
+	return sendEmail(subject, receiver, content, true)
+}
+
 func SendEmail(subject string, receiver string, content string) error {
+	return sendEmail(subject, receiver, content, false)
+}
+
+func sendEmail(subject, receiver, content string, credential bool) error {
 	OptionMapRWMutex.RLock()
 	provider := OptionMap["EmailProvider"]
 	resendKey := OptionMap["ResendApiKey"]
@@ -85,15 +115,16 @@ func SendEmail(subject string, receiver string, content string) error {
 	// a failed response does not prove that the first provider did not send.
 	switch provider {
 	case "resend":
-		return sendResendEmail(resendKey, resendFrom, subject, receiver, content)
+		return sendResendEmail(resendKey, resendFrom, subject, receiver, content, credential)
 	case "", "smtp": // Preserve existing installations without a selector.
 	default:
 		return NewMessage("Email sending method must be SMTP or Resend")
 	}
-	if SMTPFrom == "" { // for compatibility
-		SMTPFrom = SMTPAccount
+	from := SMTPFrom
+	if from == "" { // for compatibility
+		from = SMTPAccount
 	}
-	id, err2 := generateMessageID()
+	id, err2 := generateMessageID(from)
 	if err2 != nil {
 		return err2
 	}
@@ -107,12 +138,12 @@ func SendEmail(subject string, receiver string, content string) error {
 		"Date: %s\r\n"+
 		"Message-ID: %s\r\n"+ // 添加 Message-ID 头
 		"Content-Type: text/html; charset=UTF-8\r\n\r\n%s\r\n",
-		receiver, SystemName, SMTPFrom, encodedSubject, time.Now().Format(time.RFC1123Z), id, content))
+		receiver, SystemName, from, encodedSubject, time.Now().Format(time.RFC1123Z), id, content))
 	auth := getSMTPAuth()
 	addr := fmt.Sprintf("%s:%d", SMTPServer, SMTPPort)
 	to := strings.Split(receiver, ";")
 	var err error
-	client, err := newSMTPClient(addr)
+	client, err := newSMTPClient(addr, credential)
 	if err != nil {
 		return err
 	}
@@ -122,7 +153,7 @@ func SendEmail(subject string, receiver string, content string) error {
 			return err
 		}
 	}
-	if err = client.Mail(SMTPFrom); err != nil {
+	if err = client.Mail(from); err != nil {
 		return err
 	}
 	for _, receiver := range to {
@@ -141,6 +172,11 @@ func SendEmail(subject string, receiver string, content string) error {
 	err = w.Close()
 	if err != nil {
 		return err
+	}
+	// DATA was accepted. A later QUIT failure must not invalidate a delivered key.
+	if credential {
+		_ = client.Quit()
+		return nil
 	}
 	err = client.Quit()
 	if err != nil {

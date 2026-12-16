@@ -131,6 +131,19 @@ export async function updateUser(
   return res.data
 }
 
+export async function emailFirstKey(
+  userId: number,
+  expectedEmail: string,
+  proofToken: string
+): Promise<ApiResponse> {
+  const res = await api.post(
+    `/api/user/${userId}/first-key`,
+    { expected_email: expectedEmail },
+    securityProofConfig(proofToken)
+  )
+  return res.data
+}
+
 /**
  * Delete a single user (hard delete); requires an `admin.user.delete` proof
  */

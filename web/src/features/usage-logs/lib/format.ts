@@ -481,6 +481,8 @@ const AUDIT_TEMPLATES: Record<string, string> = {
 
   login: 'Logged in successfully via {{method}}',
   // User management
+  'user.email_first_key':
+    'Created and emailed API key #{{token_id}} for user #{{target_user_id}}',
   'user.create': 'Created user {{username}} (role {{role}})',
   'user.update': 'Updated user {{username}} (ID: {{id}})',
   'user.delete': 'Deleted user {{username}} (ID: {{id}})',
@@ -615,6 +617,12 @@ export function renderAuditContent(
 ): string | null {
   const op = other?.op
   if (!op?.action) return null
+  if (
+    op.action === 'user.email_first_key' &&
+    other?.audit_info?.success === false
+  ) {
+    return t('Failed to create and email API key')
+  }
   if (
     op.action === 'redemption.assign' &&
     other?.audit_info?.success === false

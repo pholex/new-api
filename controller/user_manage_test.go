@@ -3,6 +3,7 @@ package controller
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/go-redis/redis/v8"
 
@@ -978,4 +981,131 @@ func TestAdminUserAPIKeyCounts(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAdminEmailFirstKey(t *testing.T) {
+	root, identity, target := setupAdminUserTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+	previousURL, previousPassword := system_setting.ServerAddress, common.PasswordLoginEnabled
+	system_setting.ServerAddress, common.PasswordLoginEnabled = "https://gateway.example.com/", true
+	t.Cleanup(func() { system_setting.ServerAddress, common.PasswordLoginEnabled = previousURL, previousPassword })
+	const email = "recipient@example.com"
+	require.NoError(t, model.DB.Model(target).Updates(map[string]any{"email": email, "username": "<recipient>"}).Error)
+	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": common.GetUUID(), "ResendFrom": "sender@example.com"})
+	var deliveries atomic.Int32
+	var message struct {
+		To      []string `json:"to"`
+		Subject string   `json:"subject"`
+		HTML    string   `json:"html"`
+	}
+	http.DefaultTransport = emailHTTPTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() != "https://api.resend.com/emails" {
+			return nil, fmt.Errorf("unexpected destination")
+		}
+		if deliveries.Add(1) == 1 {
+			return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		}
+		if err := common.DecodeJson(req.Body, &message); err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"id":"delivered"}`))}, nil
+	})
+	router := gin.New()
+	router.Use(middleware.RequestId())
+	router.POST("/api/user/:id/first-key", middleware.RootAuth(), AdminEmailFirstKey)
+	session, _, err := service.IssueAccessToken(identity)
+	require.NoError(t, err)
+	path := fmt.Sprintf("/api/user/%d/first-key", target.Id)
+	request := func(auth, proof, recipient string) *httptest.ResponseRecorder {
+		payload, _ := common.Marshal(map[string]string{"expected_email": recipient})
+		return accessTokenRequest(router, http.MethodPost, path, auth, proof, string(payload))
+	}
+	issue := func() string {
+		t.Helper()
+		payload, err := common.Marshal(service.AdminEmailFirstKeyContext{UserID: target.Id, Email: email})
+		require.NoError(t, err)
+		return issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeAdminEmailFirstKey, Context: payload}, service.VerificationMethodPassword)
+	}
+	_, ordinary := createAccessTokenTestSession(t, target.Id, "target-session")
+	pat, _ := createScopedAccessToken(t, root.Id, common.GetTimestamp()+600, "user:write")
+	for _, auth := range []string{ordinary, pat, session} {
+		assert.Equal(t, http.StatusForbidden, request(auth, "", email).Code)
+	}
+	admin := &model.User{Username: "other-admin", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "other-admin"}
+	require.NoError(t, model.DB.Create(admin).Error)
+	adminIdentity, adminSession := createAccessTokenTestSession(t, admin.Id, "admin-session")
+	_, err = service.GetVerificationRequirements(adminIdentity, service.VerificationScopeAdminEmailFirstKey)
+	assert.ErrorIs(t, err, service.ErrVerificationForbidden)
+	assert.Equal(t, http.StatusForbidden, request(adminSession, "", email).Code)
+	system_setting.ServerAddress = "http://gateway.example.com"
+	assert.Contains(t, request(session, issue(), email).Body.String(), "HTTPS")
+	system_setting.ServerAddress = "https://gateway.example.com/"
+	for _, invalid := range []string{"", "not-an-address", "a@example.com;b@example.com", "bob@example.com\r\nBcc: other@example.com"} {
+		assert.Contains(t, request(session, "", invalid).Body.String(), `"success":false`)
+	}
+	expired := issue()
+	require.NoError(t, model.DB.Model(&model.AuthFlow{}).Where("purpose = ?", model.AuthFlowPurposeSecurityProof).Update("expires_at", time.Now().Add(-time.Minute)).Error)
+	assert.Contains(t, request(session, expired, email).Body.String(), "SECURITY_PROOF_EXPIRED")
+	proof := issue()
+	assert.Contains(t, request(session, proof, "other@example.com").Body.String(), "SECURITY_PROOF_CONTEXT_MISMATCH")
+	require.NoError(t, model.DB.Model(target).Update("email", "new@example.com").Error)
+	assert.Contains(t, request(session, proof, email).Body.String(), `"success":false`)
+	require.NoError(t, model.DB.Model(target).Updates(map[string]any{"email": email, "status": common.UserStatusDisabled}).Error)
+	assert.Contains(t, request(session, issue(), email).Body.String(), `"success":false`)
+	require.NoError(t, model.DB.Model(target).Update("status", common.UserStatusEnabled).Error)
+	assert.Zero(t, deliveries.Load())
+	failedProof := issue()
+	failed := request(session, failedProof, email)
+	require.Contains(t, failed.Body.String(), `"success":false`)
+	require.EqualValues(t, 1, deliveries.Load())
+	assert.Contains(t, request(session, failedProof, email).Body.String(), "SECURITY_PROOF_CONSUMED")
+	count, err := model.CountUserTokens(target.Id)
+	require.NoError(t, err)
+	require.Zero(t, count)
+
+	proofs := []string{issue(), issue()}
+	results := make([]*httptest.ResponseRecorder, len(proofs))
+	var wg sync.WaitGroup
+	for i := range proofs {
+		wg.Go(func() { results[i] = request(session, proofs[i], email) })
+	}
+	wg.Wait()
+	var keys []model.Token
+	require.NoError(t, model.DB.Find(&keys).Error)
+	require.Len(t, keys, 1)
+	key := keys[0]
+	assert.Equal(t, target.Id, key.UserId)
+	assert.Equal(t, "default", key.Group)
+	assert.Equal(t, common.TokenStatusEnabled, key.Status)
+	assert.EqualValues(t, -1, key.ExpiredTime)
+	assert.True(t, key.UnlimitedQuota)
+	require.EqualValues(t, 2, deliveries.Load())
+	assert.Equal(t, []string{email}, message.To)
+	assert.Contains(t, message.HTML, "OpenAI (Chat Completions / Responses) · Base URL</strong><br><code>https://gateway.example.com/v1</code>")
+	assert.Contains(t, message.HTML, "Anthropic (Messages) · Base URL</strong><br><code>https://gateway.example.com</code>")
+	assert.Contains(t, message.HTML, "&lt;recipient&gt;")
+	assert.Contains(t, message.HTML, "密钥")
+	assert.True(t, strings.Contains(message.HTML, "sk-"+key.Key))
+	assert.False(t, strings.Contains(message.Subject, key.Key))
+	success := 0
+	for _, res := range results {
+		assert.False(t, strings.Contains(res.Body.String(), key.Key))
+		if strings.Contains(res.Body.String(), `"success":true`) {
+			success++
+		}
+	}
+	assert.Equal(t, 1, success)
+	require.NoError(t, model.DB.Model(&key).Update("status", common.TokenStatusDisabled).Error)
+	assert.Contains(t, request(session, issue(), email).Body.String(), `"success":false`)
+	assert.EqualValues(t, 2, deliveries.Load())
+	var audits []model.AuditLog
+	require.NoError(t, model.LOG_DB.Where("action = ? AND success = ?", "user.email_first_key", true).Find(&audits).Error)
+	require.Len(t, audits, 1)
+	assert.Equal(t, root.Id, audits[0].UserId)
+	assert.Contains(t, audits[0].Content, fmt.Sprintf("user #%d", target.Id))
+	require.NoError(t, model.LOG_DB.Find(&audits).Error)
+	encoded, err := common.Marshal(audits)
+	require.NoError(t, err)
+	assert.False(t, strings.Contains(string(encoded), key.Key))
+	assert.NotContains(t, string(encoded), email)
 }

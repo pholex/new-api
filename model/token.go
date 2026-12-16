@@ -335,6 +335,62 @@ func RotateTokenKey(id, userID int) error {
 	})
 }
 
+var (
+	ErrFirstKeyUnavailable = errors.New("first API key is unavailable")
+	ErrFirstKeyDelivery    = errors.New("first API key delivery failed")
+)
+
+// CreateFirstUserKey serializes issuance with changes to the recipient's account.
+// The key remains invisible until the mail provider accepts it. The delivery
+// callback must be time-bounded and must not query the database.
+func CreateFirstUserKey(userID int, expectedEmail string, deliver func(User, string) error) (int, error) {
+	if userID <= 0 || !common.IsSingleMailbox(expectedEmail) || operation_setting.GetMaxUserTokens() < 1 {
+		return 0, ErrFirstKeyUnavailable
+	}
+	key, err := common.GenerateKey()
+	if err != nil {
+		return 0, err
+	}
+	token := Token{
+		UserId:              userID,
+		Name:                "Default API Key",
+		Key:                 key,
+		Status:              common.TokenStatusEnabled,
+		Group:               "default",
+		ExpiredTime:         -1,
+		UnlimitedQuota:      true,
+		AllowUserQuotaQuery: true,
+	}
+	err = DB.Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
+		var user User
+		if err := lockForUpdate(tx).Select("id", "username", "email", "status", "setting").First(&user, userID).Error; err != nil {
+			return err
+		}
+		if user.Status != common.UserStatusEnabled || user.Email != expectedEmail {
+			return ErrFirstKeyUnavailable
+		}
+		var count int64
+		if err := tx.Model(&Token{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
+			return err
+		}
+		if count != 0 {
+			return ErrFirstKeyUnavailable
+		}
+		token.CreatedTime = common.GetTimestamp()
+		if err := tx.Create(&token).Error; err != nil {
+			return err
+		}
+		if err := deliver(user, "sk-"+key); err != nil {
+			return ErrFirstKeyDelivery
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return token.Id, nil
+}
+
 func (token *Token) Insert() error {
 	var err error
 	err = DB.Create(token).Error

@@ -37,7 +37,7 @@ func ValidateResendConfiguration(apiKey, from string) error {
 // OWASP Authentication / Session Management / Forgot Password cheat sheets:
 // do not expose credentials, verification codes or reset links in errors/logs.
 // This transport does not change token expiry, single-use or session rules.
-func sendResendEmail(apiKey, from, subject, receiver, content string) error {
+func sendResendEmail(apiKey, from, subject, receiver, content string, credential bool) error {
 	if err := ValidateResendConfiguration(apiKey, from); err != nil {
 		return err
 	}
@@ -73,19 +73,24 @@ func sendResendEmail(apiKey, from, subject, receiver, content string) error {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := resendEmailClient.Do(req)
 	if err != nil {
-		SysError(LogText("Resend request failed: error=%q", err))
+		if !credential {
+			SysError(LogText("Resend request failed: error=%q", err))
+		}
 		return NewMessage("Resend request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		// The reason (unverified domain, invalid key, quota) goes to the server
-		// log only, because the error may reach whoever asked for the email.
-		var failure struct {
-			Name    string `json:"name"`
-			Message string `json:"message"`
+		// A provider may echo the request body in its error response.
+		if !credential {
+			// The reason (unverified domain, invalid key, quota) goes to the server
+			// log only, because the error may reach whoever asked for the email.
+			var failure struct {
+				Name    string `json:"name"`
+				Message string `json:"message"`
+			}
+			_ = DecodeJson(io.LimitReader(resp.Body, 4096), &failure)
+			SysError(LogText("Resend rejected the email: status=%d name=%q message=%q", resp.StatusCode, failure.Name, failure.Message))
 		}
-		_ = DecodeJson(io.LimitReader(resp.Body, 4096), &failure)
-		SysError(LogText("Resend rejected the email: status=%d name=%q message=%q", resp.StatusCode, failure.Name, failure.Message))
 		return NewMessage("Resend email delivery failed (HTTP {{status}})", map[string]any{"status": resp.StatusCode})
 	}
 	var result struct {

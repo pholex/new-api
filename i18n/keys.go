@@ -84,6 +84,10 @@ const (
 	MsgEmailBindingNewValidity = "email.binding.new_validity"
 	MsgEmailBindingOldValidity = "email.binding.old_validity"
 
+	MsgFirstKeySubject            = "email.first_key.subject"
+	MsgFirstKeyIntro              = "email.first_key.intro"
+	MsgFirstKeyUsage              = "email.first_key.usage"
+	MsgFirstKeySafety             = "email.first_key.safety"
 	MsgEmailSecurityNoticeSubject = "email.security_notice.subject"
 	MsgEmailSecurityNoticeChanged = "email.security_notice.changed"
 	MsgEmailSecurityNoticeAdvice  = "email.security_notice.advice"

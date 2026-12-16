@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
@@ -316,6 +319,49 @@ func GetTokenUsage(c *gin.Context) {
 		"message": "ok",
 		"data":    data,
 	})
+}
+
+func AdminEmailFirstKey(c *gin.Context) {
+	userID, err := strconv.Atoi(c.Param("id"))
+	var request struct {
+		ExpectedEmail string `json:"expected_email"`
+	}
+	if err != nil || userID <= 0 || common.DecodeJson(c.Request.Body, &request) != nil || !common.IsSingleMailbox(request.ExpectedEmail) {
+		common.ApiErrorT(c, "Invalid email address")
+		return
+	}
+	base, err := url.Parse(strings.TrimSpace(system_setting.ServerAddress))
+	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
+		common.ApiErrorT(c, "Configure an HTTPS server address before emailing API keys.")
+		return
+	}
+	proof := requireAdminUserProof(c, service.VerificationScopeAdminEmailFirstKey, service.AdminEmailFirstKeyContext{
+		UserID: userID,
+		Email:  request.ExpectedEmail,
+	})
+	if proof == nil {
+		return
+	}
+	tokenID, err := model.CreateFirstUserKey(userID, request.ExpectedEmail, func(user model.User, key string) error {
+		return service.SendFirstKeyEmail(user, base, key)
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, model.ErrFirstKeyUnavailable):
+			common.ApiErrorT(c, "Check that the user is enabled, the email is unchanged and no API keys exist.")
+		case errors.Is(err, model.ErrFirstKeyDelivery):
+			common.ApiErrorT(c, "Email delivery failed. The API key was not activated.")
+		default:
+			common.ApiErrorT(c, "Failed to create API key")
+		}
+		return
+	}
+	recordManageAuditFor(c, userID, "user.email_first_key", map[string]any{
+		"target_user_id":      userID,
+		"token_id":            tokenID,
+		"verification_method": proof.Method,
+	})
+	common.ApiSuccess(c, nil)
 }
 
 func AddToken(c *gin.Context) {

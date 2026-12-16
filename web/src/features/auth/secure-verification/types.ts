@@ -40,6 +40,7 @@ export type SecurityProofScope =
   | 'account.password.set'
   | 'account.password.change'
   | 'account.delete'
+  | 'admin.user.first_key.email'
   | 'admin.user.create'
   | 'admin.user.update'
   | 'admin.user.delete'
@@ -59,6 +60,10 @@ export type VerificationOperation =
       context: { provider: string; email?: string; code?: string }
     }
   | { scope: 'account.binding.unbind'; context: { provider_id: number } }
+  | {
+      scope: 'admin.user.first_key.email'
+      context: { user_id: number; email: string }
+    }
   | { scope: 'admin.user.create'; context: { role: number } }
   | {
       scope:

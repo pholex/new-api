@@ -24,10 +24,13 @@ import { useEffect } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { User } from '../../types'
 import { DataTableRowActions } from '../data-table-row-actions'
 import { UsersDeleteDialog } from '../users-delete-dialog'
+import { FirstKeyAction, UsersFirstKeyDialog } from '../users-first-key'
 import { UsersProvider, useUsers } from '../users-provider'
 
 const target: User = {
@@ -104,6 +107,7 @@ async function completeTwoFactorVerification() {
 
 afterEach(() => {
   cleanup()
+  useAuthStore.getState().auth.reset()
   vi.restoreAllMocks()
 })
 
@@ -197,4 +201,76 @@ it('disabling a user from the row menu binds the proof to the user and action', 
     }),
     expect.anything()
   )
+})
+
+const recipient = { ...target, api_key_count: 0, email: 'alice@example.com' }
+
+function FirstKeyRow({ user }: { user: User }) {
+  const { open, currentRow } = useUsers()
+  return (
+    <>
+      <FirstKeyAction user={user} />
+      {open === 'first-key' && currentRow && (
+        <UsersFirstKeyDialog user={currentRow} />
+      )}
+    </>
+  )
+}
+
+it.each([
+  { role: ROLE.ADMIN, user: recipient },
+  { role: ROLE.SUPER_ADMIN, user: { ...recipient, status: 2 } },
+  { role: ROLE.SUPER_ADMIN, user: { ...recipient, DeletedAt: '2026-01-02' } },
+  { role: ROLE.SUPER_ADMIN, user: { ...recipient, api_key_count: 1 } },
+  { role: ROLE.SUPER_ADMIN, user: { ...recipient, email: '' } },
+])('hides creation for ineligible accounts or roles %o', ({ role, user }) => {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'operator', role })
+  renderInProvider(<FirstKeyRow user={user} />)
+  expect(
+    screen.queryByRole('button', { name: 'Create for user' })
+  ).not.toBeInTheDocument()
+})
+
+it('shows the stored address and requires a single-use proof for this user and mailbox', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'operator', role: ROLE.SUPER_ADMIN })
+  const proof = mockVerification(
+    'admin.user.first_key.email',
+    'first-key-proof'
+  )
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValueOnce(proof)
+    .mockResolvedValue({ data: { success: true } })
+  renderInProvider(<FirstKeyRow user={recipient} />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Create for user' }))
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+    'alice@example.com'
+  )
+  await user.click(screen.getByRole('button', { name: 'Create and email' }))
+  await screen.findByLabelText('Authenticator code or backup code')
+  expect(post).not.toHaveBeenCalled()
+  await completeTwoFactorVerification()
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/user/2/first-key',
+      { expected_email: recipient.email },
+      expect.objectContaining({
+        headers: { 'X-Security-Proof': 'first-key-proof' },
+        singleUseAuthorization: true,
+      })
+    )
+  )
+  expect(post).toHaveBeenCalledWith(
+    '/api/verify',
+    expect.objectContaining({
+      scope: 'admin.user.first_key.email',
+      context: { user_id: 2, email: recipient.email },
+    }),
+    expect.anything()
+  )
+  expect(post).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 })

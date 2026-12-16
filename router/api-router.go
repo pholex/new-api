@@ -150,6 +150,8 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.DELETE("/oauth/bindings/:provider_id", controller.UnbindCustomOAuth)
 			}
 
+			userRoute.POST("/:id/first-key", middleware.RootAuth(), middleware.DisableCache(), middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("first-api-key"), controller.AdminEmailFirstKey)
+
 			adminRoute := userRoute.Group("/")
 			adminRoute.Use(middleware.AdminAuth())
 			{

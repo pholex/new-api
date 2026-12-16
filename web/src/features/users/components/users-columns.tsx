@@ -46,6 +46,7 @@ import {
 import type { User } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
 import { UserQuotaCell } from './user-quota-cell'
+import { FirstKeyAction } from './users-first-key'
 
 export function useUsersColumns(): ColumnDef<User>[] {
   const { t, i18n } = useTranslation()
@@ -188,9 +189,14 @@ export function useUsersColumns(): ColumnDef<User>[] {
         accessorKey: 'api_key_count',
         header: t('API key count'),
         cell: ({ row }) => (
-          <span className='tabular-nums'>
-            {formatNumber(row.original.api_key_count, locale)}
-          </span>
+          <div className='flex items-center gap-2'>
+            <span className='tabular-nums'>
+              {formatNumber(row.original.api_key_count, locale)}
+            </span>
+            {row.original.api_key_count === 0 && (
+              <FirstKeyAction user={row.original} />
+            )}
+          </div>
         ),
         enableSorting: false,
         size: 128,

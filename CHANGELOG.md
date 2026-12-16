@@ -1,5 +1,10 @@
 # TokenWeave changes for new-api
 
+## 20261216.3 · 2026-12-16
+
+- Let root users confirm the recipient and complete a security check to create the first API key for an enabled account. Send the key and the OpenAI and Anthropic base URLs only to the account's saved email address.
+- Roll back issuance when email delivery fails. Keep secrets out of the administrator response and audit record.
+
 ## 20261216.2 · 2026-12-16
 
 - Allow root users signed in to the dashboard to assign an unused redemption code to an active account. Confirmation credits the wallet and consumes the code in one transaction, with a top-up entry and an operator audit record.
