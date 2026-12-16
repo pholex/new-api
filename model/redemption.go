@@ -133,30 +133,46 @@ func GetRedemptionById(id int) (*Redemption, error) {
 	return &redemption, err
 }
 
-func Redeem(key string, userId int) (quota int, err error) {
+func Redeem(key string, userId int) (int, error) {
 	if key == "" {
 		return 0, errors.New("redemption code not provided")
 	}
-	if userId == 0 {
+	if userId <= 0 {
 		return 0, errors.New("invalid user id")
 	}
-	redemption := &Redemption{}
-
-	keyCol := "`key`"
-	if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
-		keyCol = `"key"`
-	}
 	common.RandomSleep()
-	err = DB.Transaction(func(tx *gorm.DB) error {
-		err := lockForUpdate(tx).Where(keyCol+" = ?", key).First(redemption).Error
+	return redeemCode(Redemption{Key: key}, userId, 0)
+}
+
+// AssignRedemption binds an administrator's confirmation to the displayed face value.
+func AssignRedemption(id, userID, expectedQuota int) (int, error) {
+	if id <= 0 || userID <= 0 || expectedQuota <= 0 {
+		return 0, ErrRedeemFailed
+	}
+	return redeemCode(Redemption{Id: id}, userID, expectedQuota)
+}
+
+func redeemCode(selector Redemption, userId, expectedQuota int) (int, error) {
+	var redemption Redemption
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		err := lockForUpdate(tx).Where(&selector).First(&redemption).Error
 		if err != nil {
 			return errors.New("invalid redemption code")
 		}
-		if redemption.Status != common.RedemptionCodeStatusEnabled {
+		if redemption.Status != common.RedemptionCodeStatusEnabled || redemption.isRedeemed() {
 			return errors.New("redemption code already used")
 		}
 		if redemption.ExpiredTime != 0 && redemption.ExpiredTime < common.GetTimestamp() {
 			return errors.New("redemption code expired")
+		}
+		if selector.Id != 0 {
+			if redemption.Quota != expectedQuota {
+				return errors.New("redemption quota changed")
+			}
+			var user User
+			if err := lockForUpdate(tx).Select("id").Where("status = ?", common.UserStatusEnabled).First(&user, userId).Error; err != nil {
+				return err
+			}
 		}
 		// Compare-and-swap on status: only the transaction that flips
 		// enabled -> used may credit quota, so a concurrent redeem of the
@@ -197,12 +213,10 @@ func (redemption *Redemption) Insert() error {
 	return err
 }
 
-func (redemption *Redemption) SelectUpdate() error {
-	// This can update zero values
-	return DB.Model(redemption).Select("redeemed_time", "status").Updates(redemption).Error
+func (redemption *Redemption) isRedeemed() bool {
+	return redemption.Status == common.RedemptionCodeStatusUsed || redemption.UsedUserId != 0 || redemption.RedeemedTime != 0
 }
 
-// Update Make sure your token's fields is completed, because this will update non-zero values
 func (redemption *Redemption) Update() error {
 	if redemption.Quota <= 0 {
 		return errors.New("redemption quota must be positive")
@@ -210,9 +224,20 @@ func (redemption *Redemption) Update() error {
 	if err := common.ValidateWalletQuota(redemption.Quota); err != nil {
 		return err
 	}
-	var err error
-	err = DB.Model(redemption).Select("name", "status", "quota", "redeemed_time", "expired_time").Updates(redemption).Error
-	return err
+	if redemption.Status != common.RedemptionCodeStatusEnabled && redemption.Status != common.RedemptionCodeStatusDisabled {
+		return common.NewMessage("Invalid parameters")
+	}
+	// A stale edit must never reopen a code consumed after the form was loaded.
+	return DB.Transaction(func(tx *gorm.DB) error {
+		var current Redemption
+		if err := lockForUpdate(tx).First(&current, redemption.Id).Error; err != nil {
+			return err
+		}
+		if current.isRedeemed() {
+			return common.NewMessage("This redemption code has already been used")
+		}
+		return tx.Model(redemption).Select("name", "status", "quota", "expired_time").Updates(redemption).Error
+	})
 }
 
 func (redemption *Redemption) Delete() error {

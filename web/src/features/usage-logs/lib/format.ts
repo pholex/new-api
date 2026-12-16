@@ -539,6 +539,8 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   'channel.upstream_apply_all':
     'Applied upstream model changes to {{count}} channels',
   // Redemption codes
+  'redemption.assign':
+    'Assigned redemption code #{{redemption_id}} to user #{{target_user_id}} ({{quota}})',
   'redemption.create':
     'Created {{count}} redemption codes named {{name}} ({{quota}} each)',
   'redemption.update': 'Updated a redemption code',
@@ -613,6 +615,12 @@ export function renderAuditContent(
 ): string | null {
   const op = other?.op
   if (!op?.action) return null
+  if (
+    op.action === 'redemption.assign' &&
+    other?.audit_info?.success === false
+  ) {
+    return t('Failed to assign redemption code')
+  }
   if (
     op.action === 'redemption.delete_batch' ||
     (op.action === 'redemption.delete' &&

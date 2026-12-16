@@ -128,6 +128,32 @@ func AddRedemption(c *gin.Context) {
 	return
 }
 
+func AssignRedemption(c *gin.Context) {
+	if !requirePaymentCompliance(c) {
+		return
+	}
+	var request struct {
+		ID            int `json:"id" binding:"gt=0"`
+		UserID        int `json:"user_id" binding:"gt=0"`
+		ExpectedQuota int `json:"expected_quota" binding:"gt=0"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	quota, err := model.AssignRedemption(request.ID, request.UserID, request.ExpectedQuota)
+	if err != nil {
+		common.ApiErrorT(c, "Could not assign the code. Check the code, amount and recipient, then try again.")
+		return
+	}
+	recordManageAuditFor(c, request.UserID, "redemption.assign", map[string]any{
+		"redemption_id":  request.ID,
+		"target_user_id": request.UserID,
+		"quota":          logger.FormatQuota(quota),
+	})
+	common.ApiSuccess(c, quota)
+}
+
 func DeleteRedemption(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
 	err := model.DeleteRedemptionById(id)

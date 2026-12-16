@@ -87,6 +87,19 @@ export async function updateRedemptionStatus(
   return res.data
 }
 
+export async function assignRedemption(
+  id: number,
+  userId: number,
+  expectedQuota: number
+): Promise<ApiResponse<number>> {
+  const res = await api.post('/api/redemption/assign', {
+    id,
+    user_id: userId,
+    expected_quota: expectedQuota,
+  })
+  return res.data
+}
+
 // Delete a single redemption code
 export async function deleteRedemption(id: number): Promise<ApiResponse> {
   const res = await api.delete(`/api/redemption/${id}/`)

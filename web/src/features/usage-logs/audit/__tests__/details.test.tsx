@@ -633,6 +633,14 @@ it('distinguishes unchanged zero quota from missing or legacy balance metadata',
 
 it.each([
   [
+    'redemption.assign',
+    '/api/redemption/assign',
+    { redemption_id: 42, target_user_id: 7, quota: '$10' },
+    true,
+    '已将兑换码 #42 分配给用户 #7，充值 $10',
+  ],
+  ['redemption.assign', '/api/redemption/assign', {}, false, '分配兑换码失败'],
+  [
     'redemption.delete_batch',
     '/api/redemption/batch',
     { count: 15 },
@@ -671,7 +679,7 @@ it.each([
         ...entry,
         action,
         route,
-        method: route.endsWith('/batch') ? 'POST' : 'DELETE',
+        method: route.endsWith('/:id') ? 'DELETE' : 'POST',
         success,
         other: { op: { action, params } },
       },

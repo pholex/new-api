@@ -317,6 +317,7 @@ func SetApiRouter(router *gin.Engine) {
 			}
 		}
 
+		apiRouter.POST("/redemption/assign", middleware.RootAuth(), controller.AssignRedemption)
 		redemptionRoute := apiRouter.Group("/redemption")
 		redemptionRoute.Use(middleware.AdminAuth())
 		{

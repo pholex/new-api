@@ -374,11 +374,7 @@ func GetAllUsers(c *gin.Context) {
 		return
 	}
 
-	pageInfo.SetTotal(int(total))
-	pageInfo.SetItems(users)
-
-	common.ApiSuccess(c, pageInfo)
-	return
+	respondWithUserPage(c, pageInfo, users, total)
 }
 
 func SearchUsers(c *gin.Context) {
@@ -404,10 +400,31 @@ func SearchUsers(c *gin.Context) {
 		return
 	}
 
+	respondWithUserPage(c, pageInfo, users, total)
+}
+
+func respondWithUserPage(c *gin.Context, pageInfo *common.PageInfo, users []*model.User, total int64) {
+	ids := make([]int, len(users))
+	for i, user := range users {
+		ids[i] = user.Id
+	}
+	counts, err := model.CountTokensByUserIDs(ids)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+
+	type userListItem struct {
+		*model.User
+		APIKeyCount int64 `json:"api_key_count"`
+	}
+	items := make([]userListItem, len(users))
+	for i, user := range users {
+		items[i] = userListItem{User: user, APIKeyCount: counts[user.Id]}
+	}
 	pageInfo.SetTotal(int(total))
-	pageInfo.SetItems(users)
+	pageInfo.SetItems(items)
 	common.ApiSuccess(c, pageInfo)
-	return
 }
 
 func canManageTargetRole(myRole int, targetRole int) bool {

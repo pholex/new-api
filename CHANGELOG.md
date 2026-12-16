@@ -1,5 +1,11 @@
 # TokenWeave changes for new-api
 
+## 20261216.2 · 2026-12-16
+
+- Allow root users signed in to the dashboard to assign an unused redemption code to an active account. Confirmation credits the wallet and consumes the code in one transaction, with a top-up entry and an operator audit record.
+- Prevent stale edits from reopening redeemed codes.
+- Show the number of non-deleted API keys for each account in the administrator user list and search results, including on mobile.
+
 ## 20261216.1 · 2026-12-16
 
 - Add an interactive Vanta GLOBE background to the default homepage. It follows the light and dark themes and keeps the static gradient when reduced motion is enabled or WebGL is unavailable.

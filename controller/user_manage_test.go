@@ -890,3 +890,92 @@ func TestIPSourceAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminUserAPIKeyCounts(t *testing.T) {
+	for _, d := range []struct{ kind, env string }{{"sqlite", ""}, {"postgres", "TEST_POSTGRES_DSN"}, {"mysql", "TEST_MYSQL_DSN"}} {
+		t.Run(d.kind, func(t *testing.T) {
+			if d.env != "" && os.Getenv(d.env) == "" {
+				t.Skip("missing test DSN")
+			}
+			db, _ := newAuditTestDatabase(t, d.kind, os.Getenv(d.env))
+			previousDB, previousType, previousRedis := model.DB, common.MainDatabaseType(), common.RedisEnabled
+			model.DB, common.RedisEnabled = db, false
+			common.SetMainDatabaseType(common.DatabaseType(d.kind))
+			t.Cleanup(func() {
+				model.DB, common.RedisEnabled = previousDB, previousRedis
+				common.SetMainDatabaseType(previousType)
+			})
+			require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.UserSession{}))
+			var version string
+			query := "SELECT version()"
+			if d.kind == "sqlite" {
+				query = "SELECT sqlite_version()"
+			}
+			require.NoError(t, db.Raw(query).Scan(&version).Error)
+			t.Logf("database version: %s", version)
+
+			users := []model.User{
+				{Username: "operator", Role: common.RoleAdminUser, AffCode: "op"},
+				{Username: "alice", AffCode: "a", Password: common.GetUUID()},
+				{Username: "bob", AffCode: "b"},
+			}
+			require.NoError(t, db.Create(&users).Error)
+			keys := []model.Token{
+				{UserId: users[1].Id, Status: common.TokenStatusEnabled},
+				{UserId: users[1].Id, Status: common.TokenStatusDisabled},
+				{UserId: users[1].Id, Status: common.TokenStatusExpired},
+				{UserId: users[1].Id, Status: common.TokenStatusExhausted},
+				{UserId: users[1].Id, Status: common.TokenStatusEnabled},
+				{UserId: users[0].Id, Status: common.TokenStatusEnabled},
+			}
+			for i := range keys {
+				keys[i].Key = fmt.Sprintf("private-key-%d", i)
+			}
+			require.NoError(t, db.Create(&keys).Error)
+			require.NoError(t, db.Delete(&keys[4]).Error)
+
+			router := gin.New()
+			router.GET("/api/user/", middleware.AdminAuth(), GetAllUsers)
+			router.GET("/api/user/search", middleware.AdminAuth(), SearchUsers)
+			_, admin := createAccessTokenTestSession(t, users[0].Id, "admin-key-count")
+			_, member := createAccessTokenTestSession(t, users[1].Id, "member-key-count")
+			for _, tc := range []struct {
+				path  string
+				total int
+				want  map[string]int
+			}{
+				{"/api/user/?page_size=2", 3, map[string]int{"alice": 4, "bob": 0}},
+				{"/api/user/?page_size=2&p=2", 3, map[string]int{"operator": 1}},
+				{"/api/user/search?keyword=alice", 1, map[string]int{"alice": 4}},
+				{"/api/user/search?keyword=unknown", 0, map[string]int{}},
+			} {
+				response := accessTokenRequest(router, http.MethodGet, tc.path, admin, "", "")
+				require.Equal(t, http.StatusOK, response.Code)
+				assert.NotContains(t, response.Body.String(), "private-key-")
+				assert.NotContains(t, response.Body.String(), users[1].Password)
+				var result struct {
+					Success bool `json:"success"`
+					Data    struct {
+						Total int `json:"total"`
+						Items []struct {
+							Username string `json:"username"`
+							Count    *int   `json:"api_key_count"`
+						} `json:"items"`
+					} `json:"data"`
+				}
+				require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+				require.True(t, result.Success, tc.path)
+				assert.Equal(t, tc.total, result.Data.Total)
+				got := make(map[string]int)
+				for _, item := range result.Data.Items {
+					require.NotNil(t, item.Count)
+					got[item.Username] = *item.Count
+				}
+				assert.Equal(t, tc.want, got)
+				denied := accessTokenRequest(router, http.MethodGet, tc.path, member, "", "")
+				assert.Equal(t, http.StatusForbidden, denied.Code)
+				assert.NotContains(t, denied.Body.String(), "api_key_count")
+			}
+		})
+	}
+}

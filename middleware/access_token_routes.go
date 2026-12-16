@@ -234,6 +234,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/redemption/search":     accessTokenScopeRule("redemption:read"),
 	"GET /api/redemption/:id":        accessTokenScopeRule("redemption:read"),
 	"POST /api/redemption/":          accessTokenScopeRule("redemption:write"),
+	"POST /api/redemption/assign":    accessTokenSessionRule,
 	"POST /api/redemption/batch":     accessTokenScopeRule("redemption:write"),
 	"PUT /api/redemption/":           accessTokenScopeRule("redemption:write"),
 	"DELETE /api/redemption/invalid": accessTokenScopeRule("redemption:write"),

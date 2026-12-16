@@ -254,7 +254,7 @@ function UsersPage() {
   )
 }
 
-async function renderUsersList(emptyInvitation = false) {
+async function renderUsersList(emptyInvitation = false, keyCount = 17) {
   useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
   const usersResponse = {
     data: {
@@ -270,6 +270,7 @@ async function renderUsersList(emptyInvitation = false) {
             quota: 1900,
             used_quota: 1100,
             request_count: 0,
+            api_key_count: keyCount,
             created_at: Math.floor(Date.now() / 1000) - 86400,
             last_login_at: Math.floor(Date.now() / 1000) - 20,
             group: 'default',
@@ -316,6 +317,42 @@ async function renderUsersList(emptyInvitation = false) {
   return get
 }
 
+it('shows zero in the API key column for a user without keys', async () => {
+  await renderUsersList(false, 0)
+  expect(
+    screen.getByRole('columnheader', { name: 'API key count' })
+  ).toBeInTheDocument()
+  const row = screen.getByRole('row', {
+    name: /long-user-name-for-table-layout/,
+  })
+  expect(within(row).getByRole('cell', { name: '0' })).toBeInTheDocument()
+})
+
+it('updates the API key count formatting when the interface language changes', async () => {
+  await renderUsersList(false, 12345)
+  try {
+    for (const [language, expected] of [
+      ['en', '12,345'],
+      ['zhCN', '12,345'],
+      ['zhTW', '12,345'],
+      ['fr', '12 345'],
+      ['ja', '12,345'],
+      ['ru', '12 345'],
+      ['vi', '12.345'],
+      ['not a language', '12,345'],
+    ]) {
+      await act(async () => {
+        await i18n.changeLanguage(language)
+      })
+      expect(screen.getByText(expected)).toBeInTheDocument()
+    }
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage('en')
+    })
+  }
+})
+
 it('sends balance sorting to the server and keeps invitation details on two lines', async () => {
   const get = await renderUsersList()
   expect(
@@ -347,6 +384,8 @@ it('shows balance above usage on mobile cards in Chinese', async () => {
   await i18n.changeLanguage('zh')
   try {
     await renderUsersList()
+    expect(screen.getByText('API 密钥数')).toBeInTheDocument()
+    expect(screen.getByText('17')).toBeInTheDocument()
     expect(screen.getByText('可用余额 ($)')).toBeInTheDocument()
     expect(screen.getByText('已用')).toBeInTheDocument()
     expect(screen.getByText('0.0038')).toBeInTheDocument()

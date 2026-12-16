@@ -477,6 +477,29 @@ func CountUserTokens(userId int) (int64, error) {
 	return total, err
 }
 
+// CountTokensByUserIDs uses the same scope as CountUserTokens for a page of users.
+func CountTokensByUserIDs(userIDs []int) (map[int]int64, error) {
+	counts := make(map[int]int64, len(userIDs))
+	if len(userIDs) == 0 {
+		return counts, nil
+	}
+	var rows []struct {
+		UserID   int
+		KeyCount int64
+	}
+	err := DB.Model(&Token{}).
+		Select("user_id, COUNT(*) AS key_count").
+		Where("user_id IN ?", userIDs).
+		Group("user_id").Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		counts[row.UserID] = row.KeyCount
+	}
+	return counts, nil
+}
+
 // BatchDeleteTokens 删除指定用户的一组令牌，返回成功删除数量
 func BatchDeleteTokens(ids []int, userId int) (int, error) {
 	if len(ids) == 0 {
