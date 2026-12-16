@@ -21,3 +21,20 @@ For commercial licensing, please contact support@quantumnous.com
 declare module '@visactor/react-vchart' {
   export const VChart: React.ComponentType<Record<string, unknown>>
 }
+
+declare module 'vanta/dist/vanta.globe.min.js' {
+  export default function globe(options: {
+    el: HTMLElement
+    THREE: typeof import('three')
+    backgroundAlpha: number
+    backgroundColor: number
+    color: number
+    color2: number
+    scale: number
+    scaleMobile: number
+  }): {
+    renderer: import('three').WebGLRenderer
+    resize(): void
+    destroy(): void
+  }
+}

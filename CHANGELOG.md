@@ -1,5 +1,9 @@
 # TokenWeave changes for new-api
 
+## 20261216.1 · 2026-12-16
+
+- Add an interactive Vanta GLOBE background to the default homepage. It follows the light and dark themes and keeps the static gradient when reduced motion is enabled or WebGL is unavailable.
+
 ## 20261215.2 · 2026-12-15
 
 - Super administrators can adjust eight Redis registration thresholds in System Settings → Security & Limits → Registration limits. Saving updates the policy without restarting the service or clearing existing counters.
