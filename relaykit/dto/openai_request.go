@@ -343,6 +343,10 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 		capabilities.SupportsTemperature = false
 		return capabilities
 	}
+	if isOpenAIModelSnapshot(modelName, "gpt-6.3-astra") {
+		capabilities.UseMaxCompletionTokens = true
+		return capabilities
+	}
 
 	isGPT5Model := IsOpenAIGPT5Model(modelName)
 	isGPT6SolLuna := isOpenAIModelSnapshot(modelName, "gpt-6-sol") || isOpenAIModelSnapshot(modelName, "gpt-6-luna")

@@ -1,5 +1,9 @@
 # TokenWeave changes for new-api
 
+## 20261222.1 · 2026-12-22
+
+- Convert legacy `max_tokens` limits to `max_completion_tokens` for GPT-6.3 Astra in channel tests and Chat Completions requests.
+
 ## 20261216.3 · 2026-12-16
 
 - Let root users confirm the recipient and complete a security check to create the first API key for an enabled account. Send the key and the OpenAI and Anthropic base URLs only to the account's saved email address.
